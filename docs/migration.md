@@ -2,6 +2,27 @@
 
 Find your version with `claude plugin list`, or in `CHANGELOG.md` of your copy. Older versions have no plugin: if memory is in `~/.claude`, you are on 6.x or earlier.
 
+## 7.x to 8.0
+
+Version 8 is published from `xchg-app`, version 7 from `openronin`. The marketplace has the same name in both, so replace it. In Claude Code:
+
+```bash
+claude plugin uninstall memory-3layer@memory-3layer
+claude plugin marketplace remove memory-3layer
+claude plugin marketplace add xchg-app/memory-3layer-claude-code
+claude plugin install memory-3layer@memory-3layer
+```
+
+Data and settings stay as they are, and every project keeps working on `SESSION.md`. Projects move to task journals and `CORE.md` one at a time:
+
+1. In the repository, run `memory-3layer core init`. It renames the project's `SESSION.md` to `CORE.md` and adds an empty `# Brief`.
+2. Ask the agent to fill in `# Brief` and to open a task for each piece of work still in flight (`memory-3layer task open <name>`): nothing can tell a task from a note automatically.
+3. What `project.md` and the repository's `CLAUDE.md` or `.claude-docs/` held about the project is moved into `CORE.md` by the agent, each fact checked against the code. Nothing in the repository is deleted unless you ask.
+
+Every machine that syncs a moved project needs version 8: version 7 does not read `CORE.md` or `_tasks/`. To go back, install version 7 the same way from `openronin/memory-3layer-claude-code`; a moved project then has no `SESSION.md` until `CORE.md` is renamed back by hand.
+
+The layout and the reasons for it: [tasks.md](tasks.md). Shared memory for a team: [hub.md](hub.md).
+
 ## 7.1.1 to 7.1.2
 
 Update the plugin. The next `/memory rotate` folds existing `→ archived` stubs into one line per archive file.
@@ -23,7 +44,7 @@ Memory moves from `~/.claude` to `~/.local/share/memory-3layer`, and projects ar
 **1. Copy the data.** From a clone of this repository, nothing needs installing first:
 
 ```bash
-git clone https://github.com/openronin/memory-3layer.git && cd memory-3layer
+git clone https://github.com/xchg-app/memory-3layer.git && cd memory-3layer
 bin/memory-3layer migrate claude-code           # shows the plan, changes nothing
 bin/memory-3layer migrate claude-code --apply
 ```

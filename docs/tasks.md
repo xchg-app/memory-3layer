@@ -137,10 +137,10 @@ A machine that still has a closed task's journal can bring it back, and the task
 
 ## The experiment
 
-The stable plugin stays published and unchanged, and no release tag is made from this branch.
+The experiment is published as version 8 from the fork `xchg-app/memory-3layer`, with packages in `xchg-app/memory-3layer-<harness>`. Version 7 stays published and unchanged in `openronin`. If the experiment is accepted there, releases move back.
 
-- **Plugin.** Version `7.2.0-dev`, built by `tools/package.sh <harness> <dir> --dev` from the branch into a local directory and installed from a local marketplace. Only one of the two can be enabled, or hooks run twice. Going back means disabling the dev plugin and enabling the stable one.
-- **Data.** Only this repository's project uses tasks and `CORE.md`, moved by hand. Other projects keep `SESSION.md`, read as before. `migrate` isn't run on real data until the experiment ends.
+- **Plugin.** Installed from the fork's package repository: see [migration.md](migration.md#7x-to-80). Only one memory-3layer plugin can be enabled, or hooks run twice. A build from a working copy stands beside it as a local marketplace: `tools/package.sh <harness> <dir> --dev`.
+- **Data.** A project uses tasks and `CORE.md` after `memory-3layer core init`. Other projects keep `SESSION.md`, read as before.
 
 ## What decides it
 

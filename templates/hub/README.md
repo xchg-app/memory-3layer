@@ -1,6 +1,6 @@
 ---
 contract: 1
-template: 7.2.0-dev
+template: 8.0.0
 ---
 # Memory hub
 
@@ -9,7 +9,7 @@ one trust boundary: everyone with access reads everything in it. It is never pub
 
 The client is `memory-3layer`. This file belongs to it and is overwritten by `memory-3layer hub
 upgrade`; rules of your own hub go into another file. The full contract is `docs/hub.md` in
-https://github.com/openronin/memory-3layer.
+https://github.com/xchg-app/memory-3layer.
 
 ## Layout
 

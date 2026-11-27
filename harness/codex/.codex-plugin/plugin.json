@@ -1,14 +1,14 @@
 {
   "name": "memory-3layer",
-  "version": "7.2.0-dev",
+  "version": "8.0.0",
   "license": "MIT",
   "description": "Agent memory that belongs to no harness: identity, project notes and working state, keyed by repository, synced through your own git storages.",
   "author": {
-    "name": "openronin",
-    "url": "https://github.com/openronin"
+    "name": "xchg-app",
+    "url": "https://github.com/xchg-app"
   },
-  "homepage": "https://github.com/openronin/memory-3layer",
-  "repository": "https://github.com/openronin/memory-3layer",
+  "homepage": "https://github.com/xchg-app/memory-3layer",
+  "repository": "https://github.com/xchg-app/memory-3layer",
   "keywords": ["memory", "git", "agents", "sync"],
   "skills": "./skills/"
 }

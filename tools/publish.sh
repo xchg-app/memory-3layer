@@ -11,7 +11,7 @@ name="${1:-}"; version="${2:-}"; dry=0
 [ -n "$name" ] && [ -n "$version" ] || usage
 case "${3:-}" in "") ;; --dry-run) dry=1 ;; *) usage ;; esac
 
-repo="${MEMORY_3LAYER_PACKAGE_REPO:-https://github.com/openronin/memory-3layer-$name.git}"
+repo="${MEMORY_3LAYER_PACKAGE_REPO:-https://github.com/xchg-app/memory-3layer-$name.git}"
 shown=$(printf '%s' "$repo" | sed -E 's#(://)[^/@]+@#\1#')   # a token in the URL is a password: never print it
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 

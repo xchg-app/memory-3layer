@@ -14,20 +14,20 @@ src="$ROOT/harness/$name"
 case "$name" in
   claude-code) title="Claude Code plugin"; manifest=".claude-plugin/plugin.json"
     install='```
-/plugin marketplace add openronin/memory-3layer-claude-code
+/plugin marketplace add xchg-app/memory-3layer-claude-code
 /plugin install memory-3layer@memory-3layer
 ```' ;;
   codex) title="Codex CLI plugin"; manifest=".codex-plugin/plugin.json"
     install='```bash
-codex plugin marketplace add openronin/memory-3layer-codex
+codex plugin marketplace add xchg-app/memory-3layer-codex
 codex plugin add memory-3layer@memory-3layer
 ```
 
 Then trust the hooks in `/hooks`, and allow writes to the memory directory: see
-[docs/codex.md](https://github.com/openronin/memory-3layer/blob/main/docs/codex.md). This package has not yet been run on a real Codex.' ;;
+[docs/codex.md](https://github.com/xchg-app/memory-3layer/blob/main/docs/codex.md). This package has not yet been run on a real Codex.' ;;
   qwen-code) title="Qwen Code plugin"; manifest=".qwen-plugin/plugin.json"
     install='```bash
-qwen plugins marketplace add openronin/memory-3layer-qwen-code
+qwen plugins marketplace add xchg-app/memory-3layer-qwen-code
 qwen plugins install memory-3layer@memory-3layer
 ```' ;;
   *) usage ;;
@@ -106,11 +106,11 @@ repository and synced through git storages you choose.
 $install
 
 Restart the session after installing. Secrets never enter memory, and nothing leaves the machine
-until you configure a storage. See [the main repository](https://github.com/openronin/memory-3layer).
+until you configure a storage. See [the main repository](https://github.com/xchg-app/memory-3layer).
 
 ## This repository is generated
 
-Every file here is built from [openronin/memory-3layer](https://github.com/openronin/memory-3layer)
+Every file here is built from [xchg-app/memory-3layer](https://github.com/xchg-app/memory-3layer)
 and overwritten on each release, so changes made here are lost. Issues and pull requests belong in
 that repository; this one only ships version $version of the package.
 

@@ -6,7 +6,7 @@ Status: run on Qwen Code 1.0.0-preview.1 (Linux, WSL2). The hook contract is Cla
 
 From a published package:
 
-    qwen plugins marketplace add openronin/memory-3layer-qwen-code
+    qwen plugins marketplace add xchg-app/memory-3layer-qwen-code
     qwen plugins install memory-3layer@memory-3layer
 
 Or from this repository, before a release:

@@ -1,7 +1,18 @@
 # Changelog
 
-## Unreleased
+## v8.0.0 — 2026-11-27 — Task journals, CORE.md, memory hubs
 
+Published from the fork `xchg-app/memory-3layer`; packages are in `xchg-app/memory-3layer-claude-code`, `-codex` and `-qwen-code`. Upgrade steps: `docs/migration.md`.
+
+- Task journals: each piece of work in flight is a task with an append-only journal, written only through the client (`task open`, `log`, `show`, `close`, `files`, `list`). A session starts with one line per task and reads a task on demand; closed tasks are listed with the first line of their result. See `docs/tasks.md`.
+- `CORE.md` replaces `SESSION.md` and `project.md`: what the agent has learned about the project, with a `# Brief` of up to 5 KB injected into every session. Lines the user asked to remember end in `[user <date>]`, and the client reports one that is gone. Each change is logged with the code revision. `core stash` moves a part to the archive.
+- Knowledge about a project lives in its memory, not in the repository: the protocol no longer writes `CLAUDE.md` or `.claude-docs/`, and the repo templates are removed.
+- Projects move one at a time with `memory-3layer core init`. A project without `CORE.md` keeps working on `SESSION.md`.
+- Memory hubs: a git repository a team shares, where each member writes under their own login and reads everyone's (`hub init`, `upgrade`, `add`). The task index counts other members' open tasks, and `state --all` lists them. See `docs/hub.md`.
+- Search: `memory-3layer search` runs a chain of providers, a hub's search service first, then qmd, then plain text, and also shows what other members of a hub wrote. `-n N` sets the number of results, `--here` limits them to the current project.
+- Secrets have two levels, the user's and a project's (`secret put --project`). A storage keeps gpg-encrypted copies for other machines once `secret sync on` gives it a password; the password stays on the machine.
+- The guard scans only the command that writes to memory, and does not take a code expression for a secret value.
+- Sync runs at the end of each turn, keeps writes made while it runs, and tells the running session about tasks another machine brought.
 - Qwen Code plugin: `harness/qwen-code`, run on Qwen Code 1.0.0-preview.1. The protocol and the repo templates target `AGENTS.md`, the file Qwen Code auto-loads; `.claude-docs/` keeps its name, so a repo used by both harnesses shares one L1b. The guard also covers Qwen Code's own memory directories. See `docs/qwen.md`.
 - Task journals: a `checkpoint` record holds the state of a long task. `task show` prints the latest one whole and only the decisions and notes after it. The client asks for one once 40 KB is logged since the last (`TASK_CHECKPOINT_BYTES`). A checkpoint less than half the size of the previous one is flagged: it replaces the previous one in `task show`.
 - Sync drops an active journal whose every record is already archived: a copy from before the close that another machine brought back, which showed the task as active again.

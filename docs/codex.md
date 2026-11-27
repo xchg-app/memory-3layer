@@ -6,7 +6,7 @@ Status: built from the Codex documentation. Not yet run on a real Codex. The lis
 
 From a published package:
 
-    codex plugin marketplace add openronin/memory-3layer-codex
+    codex plugin marketplace add xchg-app/memory-3layer-codex
     codex plugin add memory-3layer@memory-3layer
 
 Or from this repository, before a release:

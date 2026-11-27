@@ -10,9 +10,11 @@ Tests run on Linux and macOS. Daily use is on Linux and WSL2.
 ## Claude Code plugin
 
 ```
-/plugin marketplace add openronin/memory-3layer-claude-code
+/plugin marketplace add xchg-app/memory-3layer-claude-code
 /plugin install memory-3layer@memory-3layer
 ```
+
+If the marketplace `memory-3layer` is already added from `openronin/memory-3layer-claude-code` (version 7), remove it first: the name is the same. See [docs/migration.md](docs/migration.md).
 
 Restart the session. Inside Claude Code `memory-3layer` is on `PATH`. For your own terminal, ask the agent to run `memory-3layer install-cli`: it links `~/.local/bin/memory-3layer` to a shim that runs whichever memory-3layer plugin is enabled, and keeps working after updates. The same shim serves other plugins' commands: `ln -s claude-plugin-shim ~/.local/bin/<command>`.
 
@@ -30,7 +32,7 @@ See [docs/codex.md](docs/codex.md).
 ## Qwen Code
 
 ```bash
-qwen plugins marketplace add openronin/memory-3layer-qwen-code
+qwen plugins marketplace add xchg-app/memory-3layer-qwen-code
 qwen plugins install memory-3layer@memory-3layer
 ```
 
@@ -58,7 +60,7 @@ Changed files are saved as `.bak-<timestamp>`. Your identity, project memory and
    ```
 
    Separate storages for work and personal projects: [docs/sync.md](docs/sync.md).
-3. **Set up a project.** Ask the agent: "set up in-repo L1 for this project". It creates `CLAUDE.md` (`AGENTS.md` in Qwen Code) and `.claude-docs/` from the templates, and you commit them.
+3. **Put a project on task journals.** In the repository, ask the agent to run `memory-3layer core init`. It creates `CORE.md` for this project, or renames the project's `SESSION.md` into it. A project without `CORE.md` keeps its working state in `SESSION.md`, as in version 7. Nothing is written into the repository.
 
 ## New machine
 
@@ -89,6 +91,16 @@ The session-start hook refreshes the text index at most every 6 hours. Vectors a
 | Variable | Default | Meaning |
 |---|---|---|
 | `MEMORY_3LAYER_HOME` | `~/.local/share/memory-3layer` | data directory |
+| `CORE_BRIEF_BYTES` | 5000 | how much of `# Brief` goes into a session |
+| `CORE_SOFT_BYTES` | 40000 | suggest moving parts of `CORE.md` to the archive |
+| `CORE_HARD_BYTES` | 80000 | ask to do it before other work |
+| `TASK_CHECKPOINT_BYTES` | 40000 | records logged in a task before a checkpoint is asked for |
+| `MEMORY_3LAYER_STDIN_WAIT` | 10 | seconds `task open`, `log` and `close` wait for text on stdin |
+
+For projects still on `SESSION.md`:
+
+| Variable | Default | Meaning |
+|---|---|---|
 | `L2_SOFT_BYTES` | 40000 | suggest rotating `SESSION.md`; 0 turns it off |
 | `L2_HARD_BYTES` | 80000 | ask to rotate before continuing; 0 turns it off |
 | `L2_KEEP_ARCS` | 2 | closed arcs that `/memory rotate` leaves in place |
