@@ -87,7 +87,9 @@ Records stay in the journal. Moving the older ones out would need a rule for syn
 
 ## Closing a task
 
-`task close` needs the result and moves the journal, complete, to `_tasks/archive/`, with its files directory. Before closing, the agent moves what must outlive the task into `CORE.md`. The session context and the pre-compaction reminder both say that a task whose work is done is closed, because an agent left to itself keeps finished tasks open. There are no separate stubs: the recent list is computed from the archive's `close` records, so nothing else grows.
+`task close` needs the result and moves the journal, complete, to `_tasks/archive/`, with its files directory. Before closing, the agent moves what must outlive the task into `CORE.md`. The session context and the pre-compaction reminder both say that a task whose work is done is closed, because an agent left to itself keeps finished tasks open. There are no separate stubs: the list of closed tasks is computed from the archive's `close` records, so nothing else grows.
+
+The first line of the result is what a later session sees of the task: the list of closed tasks shows the day, the name and that line. So `close` refuses a first line over 160 characters (`TASK_CLOSED_CHARS`), and asks for one sentence on what now exists or is known. The list holds every closed task, newest first, up to 3 KB (`TASK_CLOSED_BYTES`); the older ones are counted. It used to be the last five names, and an agent that saw only names did not look into memory: it told the user nothing had been done. Under the list the context says that memory holds more than is shown, and to search before answering that something was not done or is not known.
 
 ## What a session gets
 
@@ -98,7 +100,10 @@ Injected, so it can't be skipped:
       release-v7.1 [blocked] waiting for the admin's approval
       docs-rewrite [active] commit the README
       search-rework [stale, 12d]
-    Recently closed: sync-setup, codex-package
+    Closed tasks, newest first (task show <name> gives the journal):
+      2026-11-02 sync-setup: Two machines sync through one git storage; conflicts keep both copies.
+      2026-10-28 codex-package: The Codex package builds and installs; hooks are not supported there.
+    This is not all of memory: ... search it: memory-3layer search [--here] <words>.
     <IDENTITY.md>
     <# Brief from CORE.md>
     Commands: memory-3layer task show <slug>, state. Rules: the protocol skill.

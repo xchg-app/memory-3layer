@@ -28,7 +28,10 @@ NEXT_CHARS="${TASK_NEXT_CHARS:-300}"
 BRIEF_BYTES="${CORE_BRIEF_BYTES:-5000}"
 CORE_SOFT="${CORE_SOFT_BYTES:-40000}"
 CORE_HARD="${CORE_HARD_BYTES:-80000}"
-RECENT=5
+# The list of closed tasks a session starts with: bytes for the whole list, characters
+# of a task's result in it. A close whose first line is longer is refused; 0 turns that off.
+CLOSED_BYTES="${TASK_CLOSED_BYTES:-3000}"
+CLOSED_CHARS="${TASK_CLOSED_CHARS:-160}"
 # A line of CORE.md that ends this way was written at the user's word.
 USER_MARK='\[user [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\][[:space:]]*$'
 SESSION="${CLAUDE_CODE_SESSION_ID:-}"
@@ -193,19 +196,41 @@ step_of() {
 }
 
 index() {
-  # The list a session starts with: one line per active task, then the recent closed ones.
-  local f slug closed
+  # The list a session starts with: one line per active task, then the closed ones.
+  local f
   if compgen -G "$TASKS/*.md" >/dev/null; then
     echo "Active tasks:"
     for f in "$TASKS"/*.md; do printf '  %s\n' "$(index_line "$f")"; done
   else
     echo "Active tasks: none"
   fi
-  closed=$(find "$ARCHIVE" -type f -name '*.md' 2>/dev/null | while IFS= read -r f; do
-      slug=${f##*/}; printf '%s\t%s\n' "$(grep -E "$HEADER" "$f" | tail -n1 | cut -d' ' -f2)" "${slug%.md}"
-    done | sort -r | head -n "$RECENT" | cut -f2 | paste -sd, - | sed 's/,/, /g')
-  [[ -z "$closed" ]] || printf 'Recently closed: %s\n' "$closed"
+  closed
   others
+}
+
+closed() {
+  # Every closed task, newest first: the day, the name, the first line of its result.
+  # An agent looks only for what it knows is there, and a name alone tells it nothing.
+  # Past the limit the older ones are counted, not listed.
+  local f id slug line out="" row left=0
+  while IFS=$'\t' read -r id slug line; do
+    [[ $left -eq 0 ]] || { left=$((left + 1)); continue; }
+    # A name used again is archived with the time after it.
+    [[ "$slug" =~ ^(.+)\.[0-9]+-[0-9]+-[0-9]+T[0-9-]+Z$ ]] && slug=${BASH_REMATCH[1]}
+    [[ ${#line} -le $CLOSED_CHARS ]] || line="${line:0:$CLOSED_CHARS}..."
+    row=$(printf '  %s %s: %s' "${id:0:10}" "$slug" "$line")
+    if [[ -n "$out" && $(printf '%s\n%s' "$out" "$row" | wc -c) -gt $CLOSED_BYTES ]]; then left=1; continue; fi
+    out+=${out:+$'\n'}$row
+  done < <(find "$ARCHIVE" -type f -name '*.md' 2>/dev/null | while IFS= read -r f; do
+      slug=${f##*/}
+      awk -v h="$HEADER" -v slug="${slug%.md}" '
+        $0 ~ h { want = ($3 == "close"); if (want) { id = $2; line = "" }; next }
+        want && NF { line = $0; want = 0 }
+        END { if (id != "") printf "%s\t%s\t%s\n", id, slug, line }' "$f"
+    done | sort -r)
+  [[ -n "$out" ]] || return 0
+  printf 'Closed tasks, newest first (task show <name> gives the journal):\n%s\n' "$out"
+  [[ $left -eq 0 ]] || printf '  and %d older, found by search\n' "$left"
 }
 
 others() {
@@ -389,6 +414,9 @@ cmd_close() {
   valid_slug "$1"
   local f dest; f=$(need_active "$1") || exit 2
   read_body "the result" "task close $1"
+  # The first line is all a later session sees of the task before it decides to read on.
+  local first; first=$(printf '%s\n' "$BODY" | awk 'NF { print; exit }')
+  [[ "$CLOSED_CHARS" -eq 0 || ${#first} -le $CLOSED_CHARS ]] || die "the first line of the result is ${#first} characters, and the limit is $CLOSED_CHARS. Every later session is shown this line in its list of closed tasks, and nothing else of the task: make it one sentence on what now exists or is known, for an agent deciding whether to read the journal. Details and commits go on the lines below it. Nothing was closed."
   dest="$ARCHIVE/$(date -u +%Y-%m)/$1.md"
   # A name can be used again: the older journal keeps its place.
   [[ -e "$dest" ]] && dest="${dest%.md}.$(date -u +%Y-%m-%dT%H-%M-%SZ).md"
@@ -454,6 +482,8 @@ cmd_context() {
   # What a session starts with for a project on this format.
   local b s
   index
+  # Without this an agent answers from what it sees, and it sees a small part.
+  printf '\nThis is not all of memory: there is the rest of CORE.md, the journals of the closed tasks, the archives and other projects. Before you tell the user that something was not done or is not known, and before you work out again what may have been settled, search it: memory-3layer search [--here] <words>.\n'
   b=$(brief)
   if [[ -n "$b" ]]; then
     printf '\nBrief from %s:\n%s\n' "$CORE" "$b"

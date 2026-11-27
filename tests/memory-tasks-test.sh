@@ -202,11 +202,16 @@ ok "files moved with the journal" "$(cat "${A%.md}.files/rollback.sh")" "echo ro
 ok "no files dir left behind" "$(test -e "$J/ship.files"; echo $?)" 1
 ok "files of a closed task found" "$(m task files ship)" "${A%.md}.files"
 # Tasks closed in the same second sort by their random record id, so the order isn't fixed.
-has "state lists it as closed" "$(m state | grep 'Recently closed:')" "ship"
+has "state lists it as closed, with the result" "$(m state)" "ship: Shipped v1"
 hasnt "and not as active" "$(m state)" "ship [active]"
 out=$(m task show ship); has "closed task can be read" "$out" "Result: Shipped v1"; has "closed status" "$out" "[done]"
 echo again | m task open ship >/dev/null; echo done2 | m task close ship >/dev/null
 ok "a reused name keeps the older journal" "$(find "$J/archive" -name 'ship*.md' | wc -l | tr -d ' ')" 2
+echo g | m task open longres >/dev/null
+printf '%0200d\n' 0 | m task close longres >/dev/null 2>&1; ok "close refuses a long first line" $? 2
+ok "and the task stays open" "$(test -e "$J/longres.md"; echo $?)" 0
+printf 'Short.\n%0200d\n' 0 | m task close longres >/dev/null; ok "long text below a short first line is fine" $? 0
+out=$(TASK_CLOSED_BYTES=60 m state); has "closed list past its limit counts the rest" "$out" "and 2 older"
 out=$(cd "$R" && echo '{"hook_event_name":"SessionStart","session_id":"sess-two"}' | m context)
 hasnt "closed task unbinds" "$out" "This session works on"
 
