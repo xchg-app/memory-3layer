@@ -2,6 +2,8 @@
 
 ## v8.0.1 — 2026-11-27 — macOS fixes for version 8
 
+The macOS fixes below come from the failures of 8.0.0 in CI and have not been run on macOS: GitHub had no free macOS runners, so CI tests on Linux only for now.
+
 - macOS: the session-start hook answered with nothing, because it read the harness's input through `timeout`, which macOS lacks. A session started without its memory context.
 - macOS: `core init` lost the content of `SESSION.md` instead of moving it into `CORE.md`. If you ran 8.0.0 `core init` on macOS, restore `SESSION.md` from your storage's git history before running it again.
 - `core init` removes `SESSION.md` only after its content is in `CORE.md`; a conversion that fails leaves both as they were.
