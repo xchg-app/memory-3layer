@@ -2,6 +2,10 @@
 
 Find your version with `claude plugin list`, or in `CHANGELOG.md` of your copy. Older versions have no plugin: if memory is in `~/.claude`, you are on 6.x or earlier.
 
+## 8.0.0 to 8.0.1
+
+Update the plugin. On macOS 8.0.0 does not work: see `CHANGELOG.md`.
+
 ## 7.x to 8.0
 
 Version 8 is published from `xchg-app`, version 7 from `openronin`. The marketplace has the same name in both, so replace it. In Claude Code:

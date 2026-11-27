@@ -90,7 +90,8 @@ printf '* text=auto eol=lf\n' > "$out/.gitattributes"
 # --dev: a marketplace of its own, so a build from a branch can stand beside the published one.
 if [ "${3:-}" = --dev ]; then
   for m in "$out/.claude-plugin/marketplace.json" "$out/.agents/plugins/marketplace.json" "$out/.qwen-plugin/marketplace.json"; do
-    [ -f "$m" ] && sed -i '0,/"name": "memory-3layer"/s//"name": "memory-3layer-dev"/' "$m"
+    [ -f "$m" ] || continue   # the first "name" is the marketplace's; the plugin keeps its own
+    awk '!done && sub(/"name": "memory-3layer"/, "\"name\": \"memory-3layer-dev\"") { done = 1 } { print }' "$m" > "$m.tmp" && mv "$m.tmp" "$m"
   done
 fi
 

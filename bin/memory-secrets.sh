@@ -266,6 +266,11 @@ is_journal_path() {
     */_tasks/*.files/*) return 1 ;;
     "$MEMORY_HOME"/projects/*/_tasks/*|"~${MEMORY_HOME#"$HOME"}"/projects/*/_tasks/*) return 0 ;;
   esac
+  # A file tool's path arrives resolved, and the data directory may sit behind a symlink.
+  local real; real=$(cd "$MEMORY_HOME" 2>/dev/null && pwd -P) || return 1
+  case "$1" in
+    "$real"/projects/*/_tasks/*) return 0 ;;
+  esac
   return 1
 }
 

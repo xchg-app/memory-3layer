@@ -11,7 +11,8 @@ export PATH
 
 # The hook's JSON has to reach `context`, and git or ssh below would swallow stdin.
 input=""
-[[ -t 0 ]] || input=$(timeout 1 cat 2>/dev/null || true)
+# Read with the shell, with a limit: macOS has no `timeout`, and a harness may leave stdin open.
+[[ -t 0 ]] || IFS= read -r -t 1 -d '' input || true
 exec </dev/null
 
 ( bash "$BIN" refresh --debounce >/dev/null 2>&1 & )

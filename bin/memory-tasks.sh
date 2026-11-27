@@ -163,7 +163,9 @@ checkpoint_note() {
 }
 
 age_days() {
-  local e; e=$(date -d "${1%-*}" +%s 2>/dev/null) || { echo 0; return; }
+  # BSD date has no -d: the id's time is UTC, so read it as such.
+  local iso=${1%-*} e
+  e=$(date -d "$iso" +%s 2>/dev/null) || e=$(date -j -u -f '%Y-%m-%dT%H:%M:%S' "${iso%Z}" +%s 2>/dev/null) || { echo 0; return; }
   echo $(( ($(date +%s) - e) / 86400 ))
 }
 
@@ -518,7 +520,7 @@ core_init() {
 <!-- Goes into the context of every session. Only what would make an agent go wrong without it. Save tokens. -->
 '
   if [[ -f "$session" ]]; then
-    awk -v b="$block" '
+    b="$block" awk 'BEGIN { b = ENVIRON["b"] }
       NR == 1 && $0 == "---" { fm = 1; print; next }
       fm { print; if ($0 == "---") { fm = 0; print ""; print b } ; next }
       !done_ && !fm && NR == 1 { print b; done_ = 1 }

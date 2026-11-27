@@ -140,7 +140,7 @@ printf '%s\n' "$(sed -E 's/^## [0-9-]+T/## 2020-01-01T/' "$J/par.md")" > "$J/par
 has "old task is stale" "$(m state)" "par [stale,"
 # next older than the limit, with newer records after it
 old=$(grep -n ' next s:' "$J/ship.md" | tail -n1 | cut -d: -f1)
-sed -i "${old}s/^## [0-9-]*T/## 2020-01-01T/" "$J/ship.md"
+printf '%s\n' "$(sed "${old}s/^## [0-9-]*T/## 2020-01-01T/" "$J/ship.md")" > "$J/ship.md"
 has "old next is flagged in the index" "$(m state)" "ship [active, next "
 has "old next is flagged in show" "$(m task show ship)" "d old: check it"
 echo "tag it" | m task log ship next

@@ -1,5 +1,13 @@
 # Changelog
 
+## v8.0.1 — 2026-11-27 — macOS fixes for version 8
+
+- macOS: the session-start hook answered with nothing, because it read the harness's input through `timeout`, which macOS lacks. A session started without its memory context.
+- macOS: `core init` lost the content of `SESSION.md` instead of moving it into `CORE.md`. If you ran 8.0.0 `core init` on macOS, restore `SESSION.md` from your storage's git history before running it again.
+- macOS: a task's age was always 0 days, so a stale task or an old `next` was never flagged.
+- The guard let `Write` and `Edit` reach a task journal when the data directory sat behind a symlink, as a temporary directory does on macOS.
+- macOS: `tools/package.sh --dev` failed on a GNU-only `sed`.
+
 ## v8.0.0 — 2026-11-27 — Task journals, CORE.md, memory hubs
 
 Published from the fork `xchg-app/memory-3layer`; packages are in `xchg-app/memory-3layer-claude-code`, `-codex` and `-qwen-code`. Upgrade steps: `docs/migration.md`.
