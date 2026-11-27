@@ -519,16 +519,20 @@ core_init() {
   local block='# Brief
 <!-- Goes into the context of every session. Only what would make an agent go wrong without it. Save tokens. -->
 '
-  if [[ -f "$session" ]]; then
+  if [[ -s "$session" ]]; then
     b="$block" awk 'BEGIN { b = ENVIRON["b"] }
       NR == 1 && $0 == "---" { fm = 1; print; next }
       fm { print; if ($0 == "---") { fm = 0; print ""; print b } ; next }
       !done_ && !fm && NR == 1 { print b; done_ = 1 }
       { print }' "$session" > "$tmp"
-    cat "$tmp" > "$CORE" && rm -f "$session"
+    # SESSION.md goes only after its content is in place
+    [[ -s "$tmp" ]] || { rm -f "$tmp"; die "cannot convert $session, it is left as it was"; }
+    cat "$tmp" > "$CORE" && cmp -s "$tmp" "$CORE" || { rm -f "$CORE" "$tmp"; die "cannot write $CORE, $session is left as it was"; }
+    rm -f "$session"
     printf 'moved %s to %s. Fill in # Brief and move active work into tasks.\n' "$session" "$CORE"
   else
     { printf -- '---\ntags: [memory/l2, core]\n---\n\n%s\n' "$block"; } > "$CORE"
+    rm -f "$session"   # an empty one holds nothing to move
     printf 'created %s\n' "$CORE"
   fi
   rm -f "$tmp"

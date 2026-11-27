@@ -23,6 +23,11 @@ has "old project: told to read SESSION.md" "$(m context </dev/null)" "$P/SESSION
 hasnt "old project: no task list" "$(m context </dev/null)" "Active tasks"
 
 # --- core init ---
+# a conversion that fails must leave SESSION.md: 8.0.0 on macOS removed it and wrote an empty CORE.md
+mkdir -p "$T/noawk"; printf '#!/bin/sh\nexit 1\n' > "$T/noawk/awk"; chmod +x "$T/noawk/awk"
+PATH="$T/noawk:$PATH" m core init >/dev/null 2>&1; ok "init: a failed conversion is an error" $? 2
+has "init: a failed conversion keeps SESSION.md" "$(cat "$P/SESSION.md" 2>/dev/null)" "old goal"
+ok "init: a failed conversion leaves no CORE.md" "$(test -e "$P/CORE.md"; echo $?)" 1
 m core init >/dev/null; ok "init creates CORE.md" "$(test -f "$P/CORE.md"; echo $?)" 0
 ok "init removes SESSION.md" "$(test -e "$P/SESSION.md"; echo $?)" 1
 has "init keeps the content" "$(cat "$P/CORE.md")" "old goal"

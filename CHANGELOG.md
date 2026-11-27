@@ -4,6 +4,7 @@
 
 - macOS: the session-start hook answered with nothing, because it read the harness's input through `timeout`, which macOS lacks. A session started without its memory context.
 - macOS: `core init` lost the content of `SESSION.md` instead of moving it into `CORE.md`. If you ran 8.0.0 `core init` on macOS, restore `SESSION.md` from your storage's git history before running it again.
+- `core init` removes `SESSION.md` only after its content is in `CORE.md`; a conversion that fails leaves both as they were.
 - macOS: a task's age was always 0 days, so a stale task or an old `next` was never flagged.
 - The guard let `Write` and `Edit` reach a task journal when the data directory sat behind a symlink, as a temporary directory does on macOS.
 - macOS: `tools/package.sh --dev` failed on a GNU-only `sed`.
