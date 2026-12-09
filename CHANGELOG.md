@@ -1,5 +1,11 @@
 # Changelog
 
+## v8.0.2 — 2026-12-09 — Another profile for one session
+
+- `MEMORY_3LAYER_IDENTITY` in the environment of a session's process gives that session another profile: an absolute path to a file shown in place of `identity/IDENTITY.md`, or `off` for none. For a session whose answers reach people the owner's profile is not for, such as an agent answering in a team chat. Without the variable nothing changes.
+- In such a session the session start does not show the owner's profile or offer to read it, `search` leaves the identity directory out, `path identity` names the given file, and the guard blocks `Read`, `Write` and `Edit` of the identity directory, writes to the given profile, and a command that names the directory. A missing file or a relative path gives no profile, never the owner's.
+- This keeps the profile out of the session's context; it is not an access boundary. An agent that can run commands can still reach any file of its OS user by a path the guard does not recognise.
+
 ## v8.0.1 — 2026-11-27 — macOS fixes for version 8
 
 The macOS fixes below come from the failures of 8.0.0 in CI and have not been run on macOS: GitHub had no free macOS runners, so CI tests on Linux only for now.

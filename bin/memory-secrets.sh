@@ -274,6 +274,18 @@ is_journal_path() {
   return 1
 }
 
+is_profile_path() {
+  # In a session given another profile (MEMORY_3LAYER_IDENTITY): the owner's identity
+  # directory and the profile given in its place.
+  local real; real=$(cd "$MEMORY_HOME" 2>/dev/null && pwd -P) || real=$MEMORY_HOME
+  case "$1" in
+    "$MEMORY_HOME"/identity/*|"~${MEMORY_HOME#"$HOME"}"/identity/*|"$real"/identity/*) return 0 ;;
+  esac
+  [[ "$MEMORY_3LAYER_IDENTITY" == /* && ( "$1" == "$MEMORY_3LAYER_IDENTITY" || "$1" -ef "$MEMORY_3LAYER_IDENTITY" ) ]]
+}
+
+PROFILE_BLOCK='BLOCKED: this session runs with another profile (MEMORY_3LAYER_IDENTITY). The owner'"'"'s identity directory is not read or written in it, and the profile given to it is not written. What the user asks to remember about themselves is not saved in this session: tell them so.'
+
 JOURNAL_BLOCK='BLOCKED: a task journal is written only through the client: memory-3layer task log <name> <type>, with the text on stdin. A mistake is corrected with a new record.'
 
 bash_writes_journal() {
@@ -402,6 +414,19 @@ print(t); print(real); print(1 if inside else 0); sys.stdout.write(text)
   path=$(printf '%s\n' "$parsed" | sed -n 2p)
   inside=$(printf '%s\n' "$parsed" | sed -n 3p)
   text=$(printf '%s\n' "$parsed" | sed 1,3d)
+  if [[ -n "${MEMORY_3LAYER_IDENTITY:-}" ]]; then
+    local hit=0 w real
+    real=$(cd "$MEMORY_HOME" 2>/dev/null && pwd -P) || real=$MEMORY_HOME
+    case "$tool" in
+      Read) is_profile_path "$path" && ! [[ "$path" -ef "$MEMORY_3LAYER_IDENTITY" ]] && hit=1 ;;
+      Write|Edit|MultiEdit) is_profile_path "$path" && hit=1 ;;
+      Patch) while IFS= read -r w; do is_profile_path "$w" && hit=1; done < <(printf '%s\n' "$path" | tr '\t' '\n') ;;
+      # A command is not parsed: naming the directory is enough.
+      Bash) case "$text" in *"$MEMORY_HOME/identity/"*|*"~${MEMORY_HOME#"$HOME"}/identity/"*|*"$real/identity/"*) hit=1 ;; esac
+        bash_writes_memory "$text" is_profile_path && hit=1 ;;
+    esac
+    if (( hit )); then printf '%s\n' "$PROFILE_BLOCK" >&2; return 2; fi
+  fi
   case "$tool" in
     Write|Edit|MultiEdit)
       if is_journal_path "$path"; then printf '%s\n' "$JOURNAL_BLOCK" >&2; return 2; fi ;;

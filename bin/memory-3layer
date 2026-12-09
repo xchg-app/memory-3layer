@@ -147,6 +147,34 @@ project_key() {
 project_dir() { printf '%s/projects/%s' "$HOME_DIR" "$(project_key "${1:-$PWD}")"; }
 identity_file() { printf '%s/identity/IDENTITY.md' "$HOME_DIR"; }
 
+# MEMORY_3LAYER_IDENTITY in the environment of one process gives its session another
+# profile: an absolute path to the file to show in place of the owner's, or "off" for
+# none. For a session whose answers reach people the owner's profile is not for. A bad
+# value never falls back to the owner's profile.
+identity_notice() {
+  # identity_notice <how the file is named: "at <path>" or a list number>
+  local own=$1 v=${MEMORY_3LAYER_IDENTITY:-}
+  case "$v" in
+    off) printf 'Identity: switched off for this session (MEMORY_3LAYER_IDENTITY=off).' ;;
+    /*)
+      if [[ -f "$v" ]]; then printf 'Identity for this session, in place of the owner'"'"'s profile (MEMORY_3LAYER_IDENTITY): %s.' "$v"
+      else printf 'Identity: MEMORY_3LAYER_IDENTITY names %s, which is not a file, so this session has no profile.' "$v"; fi ;;
+    *) printf 'Identity: MEMORY_3LAYER_IDENTITY must be an absolute path or "off", so this session has no profile.' ;;
+  esac
+  printf ' The owner'"'"'s own profile (%s) is not part of this session: do not read it, and write neither to it nor to the profile given here. What the user asks to remember about themselves is not saved in this session: tell them so.\n' "$own"
+}
+
+identity_text() {
+  # The profile as the session start gives it.
+  local own v=${MEMORY_3LAYER_IDENTITY:-}; own=$(identity_file)
+  if [[ -z "$v" ]]; then
+    if [[ -f "$own" ]]; then printf '\nIdentity (%s):\n' "$own"; cat "$own"; fi
+    return 0
+  fi
+  printf '\n'; identity_notice "$own"
+  [[ "$v" != /* || ! -f "$v" ]] || cat "$v"
+}
+
 json_escape() {
   local s=$1
   s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}
@@ -317,7 +345,7 @@ MEMORY-3LAYER ACTIVE. Anything that must survive a new machine or a different ag
 Project: $(project_key)
 TEXT
   tasks ${session:+--session "$session"} context
-  if [[ -f "$id" ]]; then printf '\nIdentity (%s):\n' "$id"; cat "$id"; fi
+  identity_text
   [[ -f "$pd/project.md" ]] && printf '\nProject notes: %s. Read them before your first response.\n' "$pd/project.md"
   cat <<TEXT
 
@@ -340,8 +368,12 @@ TEXT
 }
 
 context_text() {
-  local pd id session=${1:-}
-  pd=$(project_dir); id=$(identity_file)
+  local pd id first session=${1:-}
+  pd=$(project_dir); id=$(identity_file); first=$id
+  if [[ -n "${MEMORY_3LAYER_IDENTITY:-}" ]]; then
+    first=$(identity_notice "$id")
+    [[ "$MEMORY_3LAYER_IDENTITY" != /* || ! -f "$MEMORY_3LAYER_IDENTITY" ]] || first+=" Read that file."
+  fi
   if [[ -f "$pd/CORE.md" || -d "$pd/_tasks" ]]; then
     context_core "$pd" "$id" "$session"
     return
@@ -350,7 +382,7 @@ context_text() {
 MEMORY-3LAYER ACTIVE. Anything that must survive a new machine or a different agent goes here, not into this harness's own memory, if it has one.
 
 Before your first response, read if they exist:
-1. $id
+1. $first
 2. $pd/SESSION.md (working state, treat as authoritative)
 3. $pd/project.md
 
@@ -638,8 +670,12 @@ cmd_search() {
   [[ -z "$here" ]] || key=$(project_key)
   search_hubs "$key" "$*"
   [[ -z "$OWN" ]] || printf '%s\n' "${OWN#$'\n'}"
+  # A session given another profile does not find the owner's by search either.
+  local noid=""
+  [[ -z "${MEMORY_3LAYER_IDENTITY:-}" ]] || noid="$HOME_DIR/identity"
   if [[ -z "$here" ]] || ! grep -qxF "$HOME_DIR/projects/$key" <<< "$COVERED"; then
     [[ -z "$COVERED" ]] || printf '\n== own memory outside the hubs with a search\n'
+    [[ -z "$noid" ]] || COVERED+="${COVERED:+$'\n'}$noid"
     for p in ${SEARCH_PROVIDERS:-qmd plain}; do
       rc=0
       case "$p" in
@@ -742,7 +778,8 @@ hub_query() {
   # host the hub's repository is on, checked by the caller. CORE.log repeats CORE.md.
   local url=$1 secret=$2 key=$3 q=$4 body out code
   command -v curl >/dev/null && command -v python3 >/dev/null || return 1
-  body="{\"query\":\"$(json_escape "$q")\",\"projects\":[${key:+\"$(json_escape "$key")\"}],\"kinds\":[\"identity\",\"core\",\"corearchive\",\"task\",\"taskarchive\"],\"limit\":${SEARCH_N:-10}}"
+  local idkind='"identity",'; [[ -z "${MEMORY_3LAYER_IDENTITY:-}" ]] || idkind=""
+  body="{\"query\":\"$(json_escape "$q")\",\"projects\":[${key:+\"$(json_escape "$key")\"}],\"kinds\":[$idkind\"core\",\"corearchive\",\"task\",\"taskarchive\"],\"limit\":${SEARCH_N:-10}}"
   out=$(MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" bash "$SELF_DIR/memory-secrets.sh" run "MEMORY_3LAYER_HUB_TOKEN=$secret" -- \
     bash -c 'curl -sS --max-time "$3" -w "\n%{http_code}" -X POST "$1" -H "Authorization: Bearer $MEMORY_3LAYER_HUB_TOKEN" -H "Content-Type: application/json" -d "$2"' _ "$url" "$body" "${MEMORY_3LAYER_SEARCH_TIMEOUT:-10}" 2>/dev/null) || return 1
   code=${out##*$'\n'}; out=${out%$'\n'*}
@@ -804,7 +841,7 @@ hub_covers() {
   if [[ -n "$key" ]]; then dirs=("$HOME_DIR/projects/$key")
   else
     while IFS= read -r k; do
-      if [[ "$k" == identity ]]; then dirs+=("$HOME_DIR/identity"); else dirs+=("$HOME_DIR/projects/$k"); fi
+      if [[ "$k" == identity ]]; then [[ -n "${MEMORY_3LAYER_IDENTITY:-}" ]] || dirs+=("$HOME_DIR/identity"); else dirs+=("$HOME_DIR/projects/$k"); fi
     done < <(cmd_projects | MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" \
                bash "$SELF_DIR/memory-sync.sh" scope "$addr" 2>/dev/null)
   fi
@@ -921,7 +958,12 @@ case "$cmd" in
       secrets) printf '%s\n' "$SECRETS_DIR" ;;
       config) printf '%s\n' "$CONFIG_FILE" ;;
       state) printf '%s\n' "$STATE_DIR" ;;
-      identity) identity_file; echo ;;
+      identity)
+        case "${MEMORY_3LAYER_IDENTITY:-}" in
+          '') identity_file; echo ;;
+          /*) printf '%s\n' "$MEMORY_3LAYER_IDENTITY" ;;
+          *) die "this session has no identity file (MEMORY_3LAYER_IDENTITY=$MEMORY_3LAYER_IDENTITY)" ;;
+        esac ;;
       project) project_dir "${2:-$PWD}"; echo ;;
       *) die "unknown path '$1'" ;;
     esac ;;

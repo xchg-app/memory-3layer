@@ -125,5 +125,16 @@ ok "no allow: Bash" "$(dec Bash "$(J command 'echo ok')")" none
 ok "guard fails open on bad JSON" "$(echo 'not json' | ms guard 2>/dev/null; echo $?)" 0
 
 ok "guard catches an appending redirect" "$(g Bash "$(J command "echo $ANT >> /r/SESSION.md")")" 2
+# A session given another profile keeps out of the owner's.
+ID="$T/data/identity/IDENTITY.md"; mkdir -p "$T/data/identity"; echo me > "$ID"; echo team > "$T/team.md"
+gq() { gj "$1" "$2" | ms guard >/dev/null 2>&1; echo $?; }
+ok "guard lets the profile be edited" "$(gq Edit "$(J file_path "$ID" new_string x)")" 0
+export MEMORY_3LAYER_IDENTITY="$T/team.md"
+ok "another profile: no write to the owner's" "$(gq Edit "$(J file_path "$ID" new_string x)")" 2
+ok "another profile: no read of the owner's" "$(gq Read "$(J file_path "$ID")")" 2
+ok "another profile: no read through a command" "$(gq Bash "$(J command "cat $ID")")" 2
+ok "another profile: it is read, not written" "$(gq Read "$(J file_path "$T/team.md")")$(gq Write "$(J file_path "$T/team.md" content x)")" 02
+ok "another profile: project memory as before" "$(gq Write "$(J file_path "$T/data/projects/a/CORE.md" content x)")" 0
+unset MEMORY_3LAYER_IDENTITY
 echo; [[ $fail -eq 0 ]] && echo "all $n passed" || echo "FAILED"
 exit $fail

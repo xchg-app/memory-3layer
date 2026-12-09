@@ -244,6 +244,19 @@ out=$(cd "$R" && PATH=/usr/bin:/bin m search zebrafoo deploy 2>/dev/null)
 ok "without qmd search still finds by plain text" "$(grep -c '^== .*/notes-plain.md$' <<< "$out")" 1
 rm "$P/notes-plain.md"
 
+# --- another profile for one session ---
+mkdir -p "$T/data/identity"; echo "owner Quuxprivate" > "$T/data/identity/IDENTITY.md"; echo "team Blorpshared" > "$T/team.md"
+touch "$P/CORE.md"
+has() { case "$1" in *"$2"*) echo y ;; *) echo n ;; esac; }
+out=$(ctx); ok "no variable: the owner's profile" "$(has "$out" Quuxprivate)" y
+out=$(MEMORY_3LAYER_IDENTITY="$T/team.md" ctx)
+ok "a path: that profile, not the owner's" "$(has "$out" Blorpshared)$(has "$out" Quuxprivate)" yn
+out=$(MEMORY_3LAYER_IDENTITY=off ctx); ok "off: no profile" "$(has "$out" Quuxprivate)$(has "$out" "switched off")" ny
+out=$(MEMORY_3LAYER_IDENTITY="$T/none.md" ctx); ok "a missing file does not fall back to the owner's" "$(has "$out" Quuxprivate)" n
+out=$(cd "$R" && PATH=/usr/bin:/bin m search quuxprivate 2>/dev/null); ok "search finds the profile" "$(has "$out" IDENTITY.md)" y
+out=$(cd "$R" && MEMORY_3LAYER_IDENTITY=off PATH=/usr/bin:/bin m search quuxprivate 2>/dev/null); ok "search skips it in such a session" "$(has "$out" IDENTITY.md)" n
+rm "$P/CORE.md"
+
 # --- installer ---
 H2="$T/h2"; mkdir -p "$H2/.claude/memory"; echo me > "$H2/.claude/memory/IDENTITY.md"
 env -u MEMORY_3LAYER_HOME HOME="$H2" bash "$REPO/install.sh" >/dev/null 2>&1; ok "install refuses to strand old memory" $? 1

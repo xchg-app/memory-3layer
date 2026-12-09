@@ -29,6 +29,8 @@ A project that still has `<home>/projects/<key>/SESSION.md` and no `CORE.md` is 
 
 The session-start hook injects `IDENTITY.md`, the task index and the `# Brief` of `CORE.md`. If it did not fire, read `<home>/identity/IDENTITY.md` and `<home>/projects/<key>/CORE.md` yourself before answering.
 
+A session can be started with another profile: `MEMORY_3LAYER_IDENTITY` in its environment is the path of a file given in place of `IDENTITY.md`, or `off` for none. The injected context says so. In such a session `<home>/identity/` is neither read nor written, search leaves it out, and what the user asks to remember about themselves is not saved: tell them so.
+
 A repository may still carry a `CLAUDE.md` or `.claude-docs/`, and the harness loads the entry file by itself. Treat what they say about the code as possibly stale: check a fact against the code before relying on it.
 
 ## What goes where
