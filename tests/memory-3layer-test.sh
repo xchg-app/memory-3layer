@@ -257,6 +257,20 @@ out=$(cd "$R" && PATH=/usr/bin:/bin m search quuxprivate 2>/dev/null); ok "searc
 out=$(cd "$R" && MEMORY_3LAYER_IDENTITY=off PATH=/usr/bin:/bin m search quuxprivate 2>/dev/null); ok "search skips it in such a session" "$(has "$out" IDENTITY.md)" n
 rm "$P/CORE.md"
 
+# --- a session limited to some projects ---
+mkdir -p "$T/data/projects/team/a" "$T/data/projects/own/b"
+echo "Wombatword team" > "$T/data/projects/team/a/CORE.md"; echo "Wombatword own" > "$T/data/projects/own/b/CORE.md"; echo "Wombatword here" > "$P/CORE.md"
+sc() { (cd "$R" && MEMORY_3LAYER_SCOPE=team/ PATH=/usr/bin:/bin m "$@" 2>/dev/null); }
+out=$(sc search wombatword)
+ok "scope: search keeps to the prefix and this project" "$(has "$out" team/a/CORE.md)$(has "$out" o/r/CORE.md)$(has "$out" own/b)$(has "$out" IDENTITY)" yynn
+ok "scope: projects lists what is in it" "$(sc projects | tr '\n' ' ')" "github.com/o/r team/a "
+(cd "$R" && MEMORY_3LAYER_SCOPE=team/ MEMORY_3LAYER_KEY=own/b m state >/dev/null 2>&1); ok "scope: another project cannot be named" $? 2
+(cd "$R" && MEMORY_3LAYER_SCOPE=team/ MEMORY_3LAYER_KEY=team/a m path project >/dev/null 2>&1); ok "scope: a project in it can" $? 0
+mkdir -p "$T/data/projects/team/a-2"; echo "Wombatword other" > "$T/data/projects/team/a-2/CORE.md"
+out=$(cd "$R" && MEMORY_3LAYER_SCOPE=team/a PATH=/usr/bin:/bin m search wombatword 2>/dev/null)
+ok "scope: one project is that project only" "$(has "$out" team/a/CORE.md)$(has "$out" team/a-2)" yn
+rm -r "$P/CORE.md" "$T/data/projects/team" "$T/data/projects/own"
+
 # --- installer ---
 H2="$T/h2"; mkdir -p "$H2/.claude/memory"; echo me > "$H2/.claude/memory/IDENTITY.md"
 env -u MEMORY_3LAYER_HOME HOME="$H2" bash "$REPO/install.sh" >/dev/null 2>&1; ok "install refuses to strand old memory" $? 1

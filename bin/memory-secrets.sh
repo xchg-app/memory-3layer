@@ -284,6 +284,25 @@ is_profile_path() {
   [[ "$MEMORY_3LAYER_IDENTITY" == /* && ( "$1" == "$MEMORY_3LAYER_IDENTITY" || "$1" -ef "$MEMORY_3LAYER_IDENTITY" ) ]]
 }
 
+is_outside_scope() {
+  # In a session with MEMORY_3LAYER_SCOPE: a path in the memory of a project that is
+  # neither one of its entries, nor under one, nor the session's own.
+  local rel real p; local -a ps
+  real=$(cd "$MEMORY_HOME" 2>/dev/null && pwd -P) || real=$MEMORY_HOME
+  case "$1" in
+    "$MEMORY_HOME"/projects/*) rel=${1#"$MEMORY_HOME"/projects/} ;;
+    "$real"/projects/*) rel=${1#"$real"/projects/} ;;
+    "~${MEMORY_HOME#"$HOME"}"/projects/*) rel=${1#"~${MEMORY_HOME#"$HOME"}"/projects/} ;;
+    *) return 1 ;;
+  esac
+  [[ -z "${MEMORY_3LAYER_SCOPE_HERE:-}" || "$rel/" != "$MEMORY_3LAYER_SCOPE_HERE"/* ]] || return 1
+  IFS=, read -ra ps <<< "$MEMORY_3LAYER_SCOPE"
+  for p in "${ps[@]}"; do [[ -z "$p" || "$rel/" != "${p%/}/"* ]] || return 1; done
+  return 0
+}
+
+SCOPE_BLOCK='BLOCKED: this session is limited to its own project and the projects of MEMORY_3LAYER_SCOPE. The memory of other projects is not read or written in it.'
+
 PROFILE_BLOCK='BLOCKED: this session runs with another profile (MEMORY_3LAYER_IDENTITY). The owner'"'"'s identity directory is not read or written in it, and the profile given to it is not written. What the user asks to remember about themselves is not saved in this session: tell them so.'
 
 JOURNAL_BLOCK='BLOCKED: a task journal is written only through the client: memory-3layer task log <name> <type>, with the text on stdin. A mistake is corrected with a new record.'
@@ -426,6 +445,18 @@ print(t); print(real); print(1 if inside else 0); sys.stdout.write(text)
         bash_writes_memory "$text" is_profile_path && hit=1 ;;
     esac
     if (( hit )); then printf '%s\n' "$PROFILE_BLOCK" >&2; return 2; fi
+  fi
+  if [[ -n "${MEMORY_3LAYER_SCOPE:-}" ]]; then
+    local out=0 w
+    case "$tool" in
+      Read|Write|Edit|MultiEdit) is_outside_scope "$path" && out=1 ;;
+      Patch) while IFS= read -r w; do is_outside_scope "$w" && out=1; done < <(printf '%s\n' "$path" | tr '\t' '\n') ;;
+      # A command is not parsed: any word of it that is such a path counts.
+      Bash) while IFS= read -r w; do
+          is_outside_scope "$w" && out=1
+        done < <(printf '%s' "$text" | tr '"\047;|&<>()=`$' '            ' | tr -s ' \t\n' '\n' | grep -F '/projects/' || true) ;;
+    esac
+    if (( out )); then printf '%s\n' "$SCOPE_BLOCK" >&2; return 2; fi
   fi
   case "$tool" in
     Write|Edit|MultiEdit)

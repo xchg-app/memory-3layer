@@ -31,6 +31,8 @@ The session-start hook injects `IDENTITY.md`, the task index and the `# Brief` o
 
 A session can be started with another profile: `MEMORY_3LAYER_IDENTITY` in its environment is the path of a file given in place of `IDENTITY.md`, or `off` for none. The injected context says so. In such a session `<home>/identity/` is neither read nor written, search leaves it out, and what the user asks to remember about themselves is not saved: tell them so.
 
+A session can also be limited to some projects: `MEMORY_3LAYER_SCOPE` holds project keys and groups of them, comma-separated (`gitlab.example.com/team,github.com/owner/repo`). Search, the client and the guard then reach only those projects and the session's own. Don't read the rest of the owner's memory by path either.
+
 A repository may still carry a `CLAUDE.md` or `.claude-docs/`, and the harness loads the entry file by itself. Treat what they say about the code as possibly stale: check a fact against the code before relying on it.
 
 ## What goes where

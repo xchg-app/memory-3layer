@@ -1,5 +1,12 @@
 # Changelog
 
+## v8.0.3 — 2026-12-09 — A session limited to some projects
+
+- `MEMORY_3LAYER_SCOPE` in the environment of a session's process limits what that session reaches of the owner's memory: project keys and groups of them, comma-separated, such as `gitlab.example.com/team,github.com/owner/repo`. An entry matches by whole path components: `github.com/owner/repo` is that project and not `repo-2`, `gitlab.example.com/team` is every project under it. The session's own project, the one of its directory, is always in scope. Without the variable nothing changes.
+- In such a session `search` keeps to those projects, in the local providers and in hubs, other members' memory included, and leaves the profile out; `projects` lists only them; `MEMORY_3LAYER_KEY` and `path project <dir>` refuse a project outside the scope; the guard blocks `Read`, `Write` and `Edit` in the memory of other projects, and a command that names a path there. The session start says what the session is limited to.
+- A hub is asked for the projects in scope that this machine or the hub's clone knows of. A hub with none of them is not asked.
+- Like `MEMORY_3LAYER_IDENTITY`, this keeps memory out of a session's context and is not an access boundary: a command can still reach a file by a path the guard does not recognise.
+
 ## v8.0.2 — 2026-12-09 — Another profile for one session
 
 - `MEMORY_3LAYER_IDENTITY` in the environment of a session's process gives that session another profile: an absolute path to a file shown in place of `identity/IDENTITY.md`, or `off` for none. For a session whose answers reach people the owner's profile is not for, such as an agent answering in a team chat. Without the variable nothing changes.

@@ -175,6 +175,60 @@ identity_text() {
   [[ "$v" != /* || ! -f "$v" ]] || cat "$v"
 }
 
+# MEMORY_3LAYER_SCOPE in the environment of one process limits what its session reaches of
+# the owner's memory: project keys and groups of them (a key's leading path components),
+# comma-separated. Search, the client and the guard then keep to those projects and to the session's own project, which
+# is the one of its directory whatever MEMORY_3LAYER_KEY says.
+SCOPE_HERE=""
+scope_init() {
+  local p; local -a ps
+  IFS=, read -ra ps <<< "$MEMORY_3LAYER_SCOPE"
+  for p in "${ps[@]}"; do
+    [[ "$p" =~ ^[A-Za-z0-9._@/-]+$ && "/$p/" != */../* ]] || die "bad entry in MEMORY_3LAYER_SCOPE: '$p'"
+  done
+  SCOPE_HERE=$(MEMORY_3LAYER_KEY="" project_key 2>/dev/null) || SCOPE_HERE=""
+  if [[ -n "${MEMORY_3LAYER_KEY:-}" ]] && ! in_scope "$(follow_redirect "$MEMORY_3LAYER_KEY")"; then
+    die "project $MEMORY_3LAYER_KEY is outside this session's MEMORY_3LAYER_SCOPE"
+  fi
+}
+
+scope_prefixed() {
+  # scope_prefixed <key, or a path under projects/>: one of the entries, or under one.
+  # An entry is a project's key or a group above it, matched by whole path components.
+  local p; local -a ps
+  IFS=, read -ra ps <<< "${MEMORY_3LAYER_SCOPE:-}"
+  for p in ${ps[@]+"${ps[@]}"}; do [[ -n "$p" && "$1/" == "${p%/}/"* ]] && return 0; done
+  return 1
+}
+
+in_scope() {
+  [[ -n "${MEMORY_3LAYER_SCOPE:-}" ]] || return 0
+  [[ -n "$SCOPE_HERE" && ( "$1" == "$SCOPE_HERE" || "$1" == "$SCOPE_HERE"/* ) ]] && return 0
+  scope_prefixed "$1"
+}
+
+scope_keys() {
+  # stdin: keys, one a line. Prints those in scope.
+  [[ -n "${MEMORY_3LAYER_SCOPE:-}" ]] || { cat; return 0; }
+  local k; while IFS= read -r k; do in_scope "$k" && printf '%s\n' "$k"; done; return 0
+}
+
+scope_dirs() {
+  # scope_dirs <a projects directory>: the directories in it that are in scope.
+  local base=$1 p; local -a ps
+  IFS=, read -ra ps <<< "$MEMORY_3LAYER_SCOPE"
+  for p in "${ps[@]}"; do
+    [[ -n "$p" ]] || continue
+    [[ ! -d "$base/${p%/}" ]] || printf '%s\n' "$base/${p%/}"
+  done
+  [[ -z "$SCOPE_HERE" || ! -d "$base/$SCOPE_HERE" ]] || scope_prefixed "$SCOPE_HERE" || printf '%s\n' "$base/$SCOPE_HERE"
+}
+
+scope_text() {
+  [[ -n "${MEMORY_3LAYER_SCOPE:-}" ]] || return 0
+  printf '\nThis session reaches only this project'"'"'s memory and these projects or groups of projects: %s (MEMORY_3LAYER_SCOPE). Search and the client leave out the rest of the owner'"'"'s memory: do not read it by path either.\n' "$MEMORY_3LAYER_SCOPE"
+}
+
 json_escape() {
   local s=$1
   s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}
@@ -346,6 +400,7 @@ Project: $(project_key)
 TEXT
   tasks ${session:+--session "$session"} context
   identity_text
+  scope_text
   [[ -f "$pd/project.md" ]] && printf '\nProject notes: %s. Read them before your first response.\n' "$pd/project.md"
   cat <<TEXT
 
@@ -393,6 +448,7 @@ TEXT
   if compgen -G "$pd/imported/*/*.md" >/dev/null; then
     printf '\nNotes imported from a harness are in %s/imported/. They are not reviewed: read them when relevant, verify them, and move what still holds into CORE.md.\n' "$pd"
   fi
+  scope_text
   session_notes "$pd/SESSION.md"
   sync_notes "$pd"
 }
@@ -645,7 +701,7 @@ cmd_projects() {
   [[ -d "$HOME_DIR/projects" ]] || return 0
   find "$HOME_DIR/projects" -type f \( -name 'SESSION.md' -o -name 'CORE.md' -o -name 'project.md' -o -path '*/imported/*' -o -path '*/_tasks/*' \) \
     | grep -vE '/superseded/' \
-    | sed "s#^$HOME_DIR/projects/##" | sed -E -e 's#/imported/.*##' -e t -e 's#/_tasks/.*##' -e t -e 's#/[^/]+$##' | sort -u
+    | sed "s#^$HOME_DIR/projects/##" | sed -E -e 's#/imported/.*##' -e t -e 's#/_tasks/.*##' -e t -e 's#/[^/]+$##' | sort -u | scope_keys
 }
 
 cmd_search() {
@@ -701,6 +757,15 @@ drop_covered() {
 
 qmd_form() { tr '.' '-' | tr '[:upper:]' '[:lower:]'; }
 
+qmd_scope() {
+  # The lines of qmd's file list whose project is in scope; all of them without a scope.
+  [[ -n "${MEMORY_3LAYER_SCOPE:-}" ]] || { cat; return 0; }
+  local list
+  list=$( { tr ',' '\n' <<< "$MEMORY_3LAYER_SCOPE" | sed -e '/^$/d' -e 's#/*$#/#'; [[ -z "$SCOPE_HERE" ]] || printf '%s/\n' "$SCOPE_HERE"; } | qmd_form)
+  P="$list" awk -F, 'BEGIN { n = split(ENVIRON["P"], p, "\n"); base = "qmd://memory-3layer/projects/" }
+    { for (i = 1; i <= n; i++) if (p[i] != "" && index($3, base p[i]) == 1) { print; next } }'
+}
+
 search_qmd() {
   # BM25 through qmd. qmd has no path filter (it silently ignores --filter), so --here and
   # what a hub's search covers filter its ranked file list. qmd also rewrites paths,
@@ -713,10 +778,11 @@ search_qmd() {
     prefix="qmd://memory-3layer/projects/$(project_key | qmd_form)/"
     out=$(qmd search "$*" -c memory-3layer --files -n 200) || return 1
     printf '%s\n' "$out" | awk -F, -v p="$prefix" 'index($3, p) == 1' | head -n "${SEARCH_N:-10}"
-  elif [[ -n "$COVERED" ]]; then
+  elif [[ -n "$COVERED" || -n "${MEMORY_3LAYER_SCOPE:-}" ]]; then
     out=$(qmd search "$*" -c memory-3layer --files -n 200) || return 1
     cov=$(printf '%s\n' "$COVERED" | sed "s#^$HOME_DIR/##" | qmd_form | sed 's#^#qmd://memory-3layer/#')
-    printf '%s\n' "$out" | COVERED=$cov drop_covered 3 | head -n "${SEARCH_N:-10}"
+    [[ -n "$COVERED" ]] || cov=""
+    printf '%s\n' "$out" | COVERED=$cov drop_covered 3 | qmd_scope | head -n "${SEARCH_N:-10}"
   else
     qmd search "$*" -c memory-3layer -n "${SEARCH_N:-5}"
   fi
@@ -732,6 +798,10 @@ search_command() {
   [[ -n "$cmd" ]] || { echo "search: provider '$name' has no $var in $CONFIG_FILE" >&2; return 1; }
   [[ -z "$here" ]] || dir="$HOME_DIR/projects/$(project_key)"
   out=$(MEMORY_3LAYER_SEARCH_DIR="$dir" bash -c "$cmd \"\$@\"" search "$@") || return $?
+  if [[ -n "$out" && -n "${MEMORY_3LAYER_SCOPE:-}" ]]; then
+    local l f
+    out=$(while IFS= read -r l; do f=${l%%:*}; [[ "$f" == "$HOME_DIR/projects/"* ]] && in_scope "${f#"$HOME_DIR/projects/"}" && printf '%s\n' "$l"; done <<< "$out")
+  fi
   [[ -z "$out" ]] || printf '%s\n' "$out" | drop_covered
 }
 
@@ -762,8 +832,12 @@ search_plain() {
   [[ "${1:-}" == --here ]] && { here=1; shift; dir="$HOME_DIR/projects/$(project_key)"; n=${SEARCH_N:-10}; }
   [[ -d "$dir" ]] || return 0
   echo "qmd is not installed: plain-text search, files with the most of the words first." >&2
-  local files
-  files=$(plain_files "$n" superseded "$*" "$dir")
+  local files; local -a where=("$dir")
+  if (( ! here )) && [[ -n "${MEMORY_3LAYER_SCOPE:-}" ]]; then
+    mapfile -t where < <(scope_dirs "$HOME_DIR/projects")
+    (( ${#where[@]} )) || { echo "nothing found" >&2; return 0; }
+  fi
+  files=$(plain_files "$n" superseded "$*" "${where[@]}")
   [[ -n "$files" ]] || { echo "nothing found" >&2; return 0; }
   if (( here )); then printf '%s\n' "$files"; return 0; fi
   plain_lines "$*" <<< "$files"
@@ -776,10 +850,12 @@ hub_query() {
   # "#indexed <commit>", then login, path, line, kind, title, score and snippet, tab-separated,
   # one result a line ("-" for an empty field), and succeeds; or fails for the fallback. The token goes only to the
   # host the hub's repository is on, checked by the caller. CORE.log repeats CORE.md.
-  local url=$1 secret=$2 key=$3 q=$4 body out code
+  local url=$1 secret=$2 key=$3 q=$4 body out code k keys=""
   command -v curl >/dev/null && command -v python3 >/dev/null || return 1
-  local idkind='"identity",'; [[ -z "${MEMORY_3LAYER_IDENTITY:-}" ]] || idkind=""
-  body="{\"query\":\"$(json_escape "$q")\",\"projects\":[${key:+\"$(json_escape "$key")\"}],\"kinds\":[$idkind\"core\",\"corearchive\",\"task\",\"taskarchive\"],\"limit\":${SEARCH_N:-10}}"
+  local idkind='"identity",'; [[ -z "${MEMORY_3LAYER_IDENTITY:-}${MEMORY_3LAYER_SCOPE:-}" ]] || idkind=""
+  # One key, or with a scope the keys in it, one a line.
+  while IFS= read -r k; do [[ -z "$k" ]] || keys+="${keys:+,}\"$(json_escape "$k")\""; done <<< "$key"
+  body="{\"query\":\"$(json_escape "$q")\",\"projects\":[$keys],\"kinds\":[$idkind\"core\",\"corearchive\",\"task\",\"taskarchive\"],\"limit\":${SEARCH_N:-10}}"
   out=$(MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" bash "$SELF_DIR/memory-secrets.sh" run "MEMORY_3LAYER_HUB_TOKEN=$secret" -- \
     bash -c 'curl -sS --max-time "$3" -w "\n%{http_code}" -X POST "$1" -H "Authorization: Bearer $MEMORY_3LAYER_HUB_TOKEN" -H "Content-Type: application/json" -d "$2"' _ "$url" "$body" "${MEMORY_3LAYER_SEARCH_TIMEOUT:-10}" 2>/dev/null) || return 1
   code=${out##*$'\n'}; out=${out%$'\n'*}
@@ -817,6 +893,7 @@ hub_rows() {
   local addr=$1 clone=$2 me=$3 who path line kind title score snip own="" theirs="" s
   while IFS=$'\t' read -r who path line kind title score snip; do
     [[ -n "$path" ]] || continue
+    [[ -z "${MEMORY_3LAYER_SCOPE:-}" ]] || { [[ "$path" == projects/* ]] && in_scope "${path#projects/}"; } || continue
     # read folds empty fields between tabs, so the hub's answer has "-" for none.
     [[ "$title" != - ]] || title=""
     # The score orders one answer only; shown so a weak tail can be told from the top.
@@ -841,7 +918,7 @@ hub_covers() {
   if [[ -n "$key" ]]; then dirs=("$HOME_DIR/projects/$key")
   else
     while IFS= read -r k; do
-      if [[ "$k" == identity ]]; then [[ -n "${MEMORY_3LAYER_IDENTITY:-}" ]] || dirs+=("$HOME_DIR/identity"); else dirs+=("$HOME_DIR/projects/$k"); fi
+      if [[ "$k" == identity ]]; then [[ -n "${MEMORY_3LAYER_IDENTITY:-}${MEMORY_3LAYER_SCOPE:-}" ]] || dirs+=("$HOME_DIR/identity"); else ! in_scope "$k" || dirs+=("$HOME_DIR/projects/$k"); fi
     done < <(cmd_projects | MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" \
                bash "$SELF_DIR/memory-sync.sh" scope "$addr" 2>/dev/null)
   fi
@@ -868,17 +945,24 @@ search_hubs() {
   # without one, or when it fails, other members' memory is searched as plain text in its
   # clone, and the user's own is left to the local providers. With a key, only the hub
   # that holds that project, and only that project in it.
-  local key=$1 q=$2 addr clone login url secret out dir why idx base
+  local key=$1 q=$2 addr clone login url secret out dir why idx base keys
+  local -a where
   [[ -f "$(dirname "$CONFIG_FILE")/storage.conf" ]] || return 0
   while IFS=$'\t' read -r addr clone login url secret; do
     [[ -n "$clone" ]] || continue
-    dir="$clone/projects${key:+/$key}"
+    dir="$clone/projects${key:+/$key}"; keys=$key; where=("$dir")
+    if [[ -z "$key" && -n "${MEMORY_3LAYER_SCOPE:-}" ]]; then
+      # An empty list would mean every project: a hub with nothing in scope is not asked.
+      keys=$( { cmd_projects; find "$clone/projects" -type d -name '@*' -prune 2>/dev/null | sed -e "s#^$clone/projects/##" -e 's#/@[^/]*$##'; } | sort -u | scope_keys)
+      [[ -n "$keys" ]] || continue
+      mapfile -t where < <(scope_dirs "$clone/projects")
+    fi
     why="its search did not answer"
     [[ "$url" != - ]] || why="it has no search of its own"
     # For a hub whose README does not name its search yet.
     [[ -z "${MEMORY_3LAYER_SEARCH_URL:-}" ]] || url=$MEMORY_3LAYER_SEARCH_URL
     if [[ "$url" != - && "$secret" != - && "$(url_host "$url")" == "$(url_host "$addr")" ]] \
-       && out=$(hub_query "$url" "$secret" "$key" "$q"); then
+       && out=$(hub_query "$url" "$secret" "$keys" "$q"); then
       # The index is built after a push, in the background: say when it lags behind.
       idx=${out%%$'\n'*}; idx=${idx#"#indexed "}
       base=$(cat "$clone.base" 2>/dev/null)
@@ -891,8 +975,8 @@ search_hubs() {
     else
       # Nobody else in scope: nothing to add to the user's own memory.
       compgen -G "$dir/@*" >/dev/null || [[ -z "$key" ]] || continue
-      [[ -d "$dir" ]] || continue
-      out=$(plain_files "${SEARCH_N:-5}" "@$login" "$q" "$dir")
+      [[ -d "$dir" ]] && (( ${#where[@]} )) || continue
+      out=$(plain_files "${SEARCH_N:-5}" "@$login" "$q" "${where[@]}")
       [[ -n "$out" ]] || continue
       OTHERS+=$'\n'"== other members, hub $addr ($why: plain text over the local copy)"$'\n'"$(plain_lines "$q" <<< "$out")"
     fi
@@ -950,6 +1034,7 @@ memory-3layer — agent memory that belongs to no harness
 USAGE
 }
 
+[[ -z "${MEMORY_3LAYER_SCOPE:-}" ]] || scope_init
 cmd=${1:-}; [[ $# -gt 0 ]] && shift
 case "$cmd" in
   path)
@@ -964,7 +1049,9 @@ case "$cmd" in
           /*) printf '%s\n' "$MEMORY_3LAYER_IDENTITY" ;;
           *) die "this session has no identity file (MEMORY_3LAYER_IDENTITY=$MEMORY_3LAYER_IDENTITY)" ;;
         esac ;;
-      project) project_dir "${2:-$PWD}"; echo ;;
+      project)
+        in_scope "$(project_key "${2:-$PWD}")" || die "that project is outside this session's MEMORY_3LAYER_SCOPE"
+        project_dir "${2:-$PWD}"; echo ;;
       *) die "unknown path '$1'" ;;
     esac ;;
   key) project_key "${1:-$PWD}"; echo ;;
@@ -993,7 +1080,7 @@ case "$cmd" in
   assign) cmd_assign "$@" ;;
   search) cmd_search "$@" ;;
   refresh) cmd_refresh "$@" ;;
-  guard) MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" guard ;;
+  guard) MEMORY_3LAYER_SCOPE_HERE="$SCOPE_HERE" MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" guard ;;
   secret) MEMORY_3LAYER_PROJECT_KEY="$(project_key 2>/dev/null)" MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" "$@" ;;
   ''|-h|--help|help) usage ;;
   *) usage >&2; exit 2 ;;

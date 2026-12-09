@@ -136,5 +136,12 @@ ok "another profile: no read through a command" "$(gq Bash "$(J command "cat $ID
 ok "another profile: it is read, not written" "$(gq Read "$(J file_path "$T/team.md")")$(gq Write "$(J file_path "$T/team.md" content x)")" 02
 ok "another profile: project memory as before" "$(gq Write "$(J file_path "$T/data/projects/a/CORE.md" content x)")" 0
 unset MEMORY_3LAYER_IDENTITY
+# A session limited to some projects keeps out of the others' memory.
+export MEMORY_3LAYER_SCOPE=team/ MEMORY_3LAYER_SCOPE_HERE=gh/o/r
+D="$T/data/projects"
+ok "scope: its own project and the prefix" "$(gq Read "$(J file_path "$D/gh/o/r/CORE.md")")$(gq Edit "$(J file_path "$D/team/a/CORE.md" new_string x)")" 00
+ok "scope: no read or write elsewhere" "$(gq Read "$(J file_path "$D/own/b/CORE.md")")$(gq Write "$(J file_path "$D/gh/o/r2/CORE.md" content x)")" 22
+ok "scope: no read through a command" "$(gq Bash "$(J command "cat '$D/own/b/CORE.md'")")$(gq Bash "$(J command "cat $D/team/a/CORE.md")")" 20
+unset MEMORY_3LAYER_SCOPE MEMORY_3LAYER_SCOPE_HERE
 echo; [[ $fail -eq 0 ]] && echo "all $n passed" || echo "FAILED"
 exit $fail

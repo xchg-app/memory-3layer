@@ -494,6 +494,10 @@ mk m3 "$HK/CORE.md" "bob knows the zebra crossing"; on m3 sync --quiet; on m1 sy
 r=$(cd "$HR" && PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" on m1 search --here zebra 2>/dev/null)
 case "$r" in *"other members"*"@bob/CORE.md"*zebra*) x=y ;; *) x=n ;; esac; ok "hub: search finds another member's text" $x y
 case "$(cd "$HR" && on m1 search --here alice 2>/dev/null)" in *"@alice"*) x=y ;; *) x=n ;; esac; ok "hub: own namespace is not searched twice" $x n
+r=$(cd "$T" && MEMORY_3LAYER_SCOPE=github.com/o/ PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" on m1 search zebra 2>/dev/null)
+case "$r" in *"@bob/CORE.md"*) x=y ;; *) x=n ;; esac; ok "hub: a scope keeps other members' text of its projects" $x y
+r=$(cd "$T" && MEMORY_3LAYER_SCOPE=elsewhere/ PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" on m1 search zebra 2>/dev/null)
+case "$r" in *"@bob/CORE.md"*) x=y ;; *) x=n ;; esac; ok "hub: and leaves out the rest" $x n
 # --- a hub's search answers for the user's own memory too, and the local providers skip it ---
 mkdir -p "$T/fake"; printf '%s\n' '#!/bin/sh' "printf '%s\\n200' '{\"indexed\":null,\"results\":[{\"login\":\"alice\",\"path\":\"$HK/@alice/CORE.md\",\"line\":1,\"kind\":\"core\",\"snippet\":\"own zebra\",\"score\":12.345},{\"login\":\"bob\",\"path\":\"$HK/@bob/CORE.md\",\"line\":1,\"kind\":\"core\",\"snippet\":\"bob zebra\"}]}'" > "$T/fake/curl"; chmod +x "$T/fake/curl"
 printf 'tok' | on m1 secret put hubtok >/dev/null; cp "$(conf m1)" "$T/conf.m1"; sed -i.bak "s#^\[storage $HB\]#&\npassword = secret://hubtok#" "$(conf m1)"
