@@ -49,8 +49,6 @@ For a machine without the plugin system. It copies files into `~/.claude` (or `$
 
 Changed files are saved as `.bak-<timestamp>`. Your identity, project memory and config are never overwritten. An existing `settings.json` is never edited: merge the hooks from `settings.snippet.json` by hand. The installer stops if an older version's data hasn't been moved: see [docs/migration.md](docs/migration.md).
 
-To remove it: `./uninstall.sh` shows what would go, `./uninstall.sh --apply` removes it. It takes out what the installer copied and the link to the client, moves aside a file that differs from the checkout, and never touches memory, secrets, the config or `settings.json`: it prints the hook entries to take out and removes nothing while they are still there.
-
 ## First steps
 
 1. **Fill in who you are.** Create `IDENTITY.md` at the path from `memory-3layer path identity`, or ask the agent to. Template: `memory/IDENTITY.md`, or `templates/IDENTITY.template.md` in a package.

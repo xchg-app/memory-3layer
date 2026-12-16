@@ -10,7 +10,7 @@ Manage memory protocol behaviour. Default is **explicit-promotion** mode (user m
 
 `/memory` (no args, or `/memory status`) — show current mode + collection health + last index times.
 
-`/memory auto on` — enable **auto-capture** for the rest of THIS session. While on, append surprising/non-obvious findings to SESSION.md `# Decisions` and (if codebase-related) `<repo>/.claude-docs/gotchas.md` continuously, without waiting for explicit "запомни". Decisions stay rationale-tagged. Recent turns still verbatim.
+`/memory auto on` — enable **auto-capture** for the rest of THIS session. While on, write surprising or non-obvious findings into memory as they come, without waiting for explicit "запомни": into the project's `CORE.md`, or into `SESSION.md` `# Decisions` in a project still on `SESSION.md`. Nothing goes into the repository. Decisions keep their reason.
 
 `/memory auto off` — disable auto-capture (return to explicit-promotion). This is the default at every session start.
 
@@ -20,9 +20,9 @@ Manage memory protocol behaviour. Default is **explicit-promotion** mode (user m
 
 ## How to execute
 
-1. For **status**: run `qmd status` and `qmd collection list` via Bash, plus read the auto-capture flag from `$(memory-3layer path state)/auto` (presence = on, absence = off). Then run `memory-3layer doctor`: it checks the tools, the profile, the hooks, the storages and the search in one call. Report concisely, and name every line marked `WARN`; for a fault of the hooks, `memory-3layer hooks` gives the runs.
+1. For **status**: run `qmd status` and `qmd collection list` via Bash, plus read the auto-capture flag from `$(memory-3layer path state)/auto` (presence = on, absence = off). Then run `memory-3layer hooks`: it sums up what the hooks did in the last 7 days. Report concisely, and name every `degraded` or `failed` run with what its note says.
 
-2. For **`auto on`**: `touch "$(memory-3layer path state)/auto"`. Then explicitly tell the user: *"Auto-capture: ON for this session. I'll start writing observations to SESSION.md/gotchas without waiting for 'запомни'. Use `/memory auto off` to stop."*
+2. For **`auto on`**: `touch "$(memory-3layer path state)/auto"`. Then explicitly tell the user: *"Auto-capture: ON for this session. I'll write observations into the project's memory without waiting for 'запомни'. Use `/memory auto off` to stop."*
 
 3. For **`auto off`**: `rm -f "$(memory-3layer path state)/auto"`. Confirm: *"Auto-capture: OFF. Back to explicit-promotion."*
 
@@ -50,11 +50,11 @@ Manage memory protocol behaviour. Default is **explicit-promotion** mode (user m
 
 ## Behaviour when auto-capture is ON (model must follow)
 
-- After any non-trivial decision: write 1-line entry to SESSION.md `# Decisions` with rationale.
-- After any discovery of a non-obvious project gotcha: append to the relevant `gotchas.md` (in-repo `<repo>/.claude-docs/gotchas.md` if L1a exists, else `$(memory-3layer path project)/gotchas.md` if it exists, else the project's `project.md` under `## Known gotchas`).
+- After any non-trivial decision: log it to the session's task (`memory-3layer task log <name> decision`), or, in a project still on `SESSION.md`, write a line with the reason under `# Decisions`.
+- After any discovery of a non-obvious pitfall of the project: write it into `$(memory-3layer path project)/CORE.md`, or, in a project still on `SESSION.md`, into its `project.md` under `## Known gotchas`. Never into the repository.
 - Do NOT auto-promote to IDENTITY.md (L0 stays sacred even in auto-mode).
-- Do NOT auto-modify `<repo>/CLAUDE.md` (in-repo L1a is thin by design).
-- Still refresh `last_updated` on every SESSION.md write.
+- Do NOT write into the repository's `CLAUDE.md` or `.claude-docs/`: what is learned about a project is kept apart from its code.
+- In a project on `SESSION.md`, still refresh `last_updated` on every write.
 
 ## Check-this rule
 

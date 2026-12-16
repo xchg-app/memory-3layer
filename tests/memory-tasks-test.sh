@@ -321,11 +321,6 @@ has "revision: such a record is read" "$(m task show rev --brief)" "step with a 
 
 # --- CORE.md changes are logged with the revision; a line at the user's word is watched ---
 tick() { printf '{"hook_event_name":"PostToolUse","session_id":"sess-one"}' | m sync tick; }
-hasnt "brief: nothing unverified, nothing said" "$(m core brief)" "UNVERIFIED"
-cp "$P/CORE.md" "$T/core.keep"
-awk '{ print } /^# Brief/ { print "- the queue restarts itself, says the vendor page [external]" }' "$T/core.keep" > "$P/CORE.md"
-has "brief: a line from outside is named" "$(m core brief)" "UNVERIFIED IN THE BRIEF: 1 of its lines"
-cp "$T/core.keep" "$P/CORE.md"
 printf '\n# Rules\n- Never restart the queue by hand. [user 2026-11-18]\n- plain fact\n' >> "$P/CORE.md"
 tick >/dev/null; sleep 1.1
 logged() { cat "$P"/CORE.log.*.md 2>/dev/null | grep -c "^## .* core s:sess-one r:[0-9a-f]* b:feat/x h:[0-9-]*\$"; }

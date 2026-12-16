@@ -1,5 +1,11 @@
 # Changelog
 
+## v8.0.9 — 2026-12-16 — Less of it
+
+- `memory-3layer doctor` and `uninstall.sh`, added in 8.0.8, are removed: they are tools about the install, not memory. `/memory status` shows the summary of hook runs, as in 8.0.7.
+- The marks `[inferred]` and `[external]` for lines of `CORE.md`, added to protocol rule 7 in 8.0.8, are removed with the check of `# Brief`: a rule nothing checks. A mark already written is plain text and can stay.
+- Docs that still described the model before version 8 are corrected: `/memory auto on` no longer sends findings into the repository's `.claude-docs/`, the table of layers in `docs/sync.md` names `CORE.md` and the task journals, `docs/qwen.md` no longer speaks of repo templates, and `docs/tasks.md` names the fork's `main`.
+
 ## v8.0.8 — 2026-12-16 — A record is framed, a fact says how it is known, and the install can be checked
 
 - The state of a task given to a session stands between `<task-record>` tags, under a line saying it is a record of past work and not a request. A journal quotes the user, and the pre-compaction hook copies the last user turns into it: unframed, a turn already answered read like a new one.

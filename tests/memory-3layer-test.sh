@@ -293,41 +293,6 @@ ok "command linked" "$(env -u MEMORY_3LAYER_HOME HOME="$H3" "$H3/.local/bin/memo
 ok "importer installed" "$(test -x "$H3/.claude/harness/claude-code/import-memory"; echo $?)" 0
 ok "no memory under .claude" "$(test -e "$H3/.claude/memory"; echo $?)" 1
 
-# --- doctor ---
-doc() { env -u MEMORY_3LAYER_HOME HOME="$H3" PATH="$H3/.local/bin:$PATH" bash "$H3/.claude/bin/memory-3layer" doctor 2>&1; }
-out=$(doc); ok "doctor: a profile left as the template is a fault" $? 1
-ok "doctor: and is named" "$(has "$out" "the profile is still the template")" y
-ok "doctor: a manual install is seen" "$(has "$out" "one install (manual)")" y
-ok "doctor: no session yet is no fault" "$(has "$out" "no hook run is recorded yet")" y
-printf 'me\n' > "$H3/.local/share/memory-3layer/identity/IDENTITY.md"
-out=$(doc); ok "doctor: all in order" "$?$(has "$out" "All in order.")" 0y
-cp "$H3/.claude/settings.json" "$T/settings.keep"
-sed '1s/{/{ "enabledPlugins": { "memory-3layer@memory-3layer": true },/' "$T/settings.keep" > "$H3/.claude/settings.json"
-out=$(doc); ok "doctor: a plugin next to a manual install is a fault" "$?$(has "$out" "more than once")" 1y
-cp "$T/settings.keep" "$H3/.claude/settings.json"
-echo '{"hook_event_name":"SessionStart","session_id":"d1","source":"startup"}' | env -u MEMORY_3LAYER_HOME HOME="$H3" CONTEXT_CHARS=300 bash "$H3/.claude/bin/memory-3layer" context --part project >/dev/null
-out=$(doc); ok "doctor: a degraded hook run is a fault" "$?$(has "$out" "did their work in part")" 1y
-rm "$H3/.local/state/memory-3layer/hooks.log"
-
-# --- uninstaller ---
-un() { env -u MEMORY_3LAYER_HOME HOME="$H3" bash "$REPO/uninstall.sh" "$@" 2>&1; }
-out=$(un); ok "uninstall: a plan by default" "$(has "$out" "PLAN")" y
-ok "uninstall: the plan removes nothing" "$(test -f "$H3/.claude/bin/memory-3layer"; echo $?)" 0
-ok "uninstall: settings.json is named first" "$(has "$out" "still runs the hooks")" y
-un --apply >/dev/null; ok "uninstall: refuses while settings.json runs the hooks" $? 1
-ok "uninstall: the refusal removes nothing" "$(test -f "$H3/.claude/hooks/session-start.sh"; echo $?)" 0
-echo '{}' > "$H3/.claude/settings.json"; echo '# mine' >> "$H3/.claude/commands/recall.md"; echo '# mine' >> "$H3/.claude/CLAUDE.md"
-out=$(un --apply); ok "uninstall: applies once the hooks are out" $? 0
-ok "uninstall: tools are gone" "$(find "$H3/.claude/bin" "$H3/.claude/hooks" -type f | wc -l | tr -d ' ')" 0
-ok "uninstall: the link is gone" "$(test -e "$H3/.local/bin/memory-3layer" || test -L "$H3/.local/bin/memory-3layer"; echo $?)" 1
-ok "uninstall: a changed file is moved aside" "$(ls "$H3/.claude"/memory-3layer-removed-*/commands/recall.md 2>/dev/null | wc -l | tr -d ' ')" 1
-ok "uninstall: a changed entry file is kept" "$(tail -n1 "$H3/.claude/CLAUDE.md")" "# mine"
-ok "uninstall: memory stays" "$(test -f "$H3/.local/share/memory-3layer/identity/IDENTITY.md"; echo $?)" 0
-ok "uninstall: the config stays" "$(test -f "$H3/.config/memory-3layer/config"; echo $?)" 0
-ok "uninstall: a second run has nothing left to remove" "$(has "$(un)" "  - ")" n
-rm "$H3/.claude/CLAUDE.md"; ok "uninstall: and says so when nothing is there" "$(has "$(un)" "Nothing of a manual install")" y
-un --bogus >/dev/null; ok "uninstall: an unknown option is refused" $? 2
-
 # --- install-cli: the shim follows the enabled plugin, a local folder over its stale copy ---
 CC="$T/cc"; mkdir -p "$CC/plugins/cache/mk/memory-3layer/1.0/bin" "$T/devmk/.claude-plugin" "$T/devmk/bin"
 printf '#!/bin/sh\necho cache\n' > "$CC/plugins/cache/mk/memory-3layer/1.0/bin/memory-3layer"

@@ -17,10 +17,11 @@ The user configures storages. Sync runs against every storage in use.
 | Data | Storage is set | Notes |
 |---|---|---|
 | L0 (`IDENTITY.md`) | globally only | one per user, belongs to no project |
-| L1 in the repo (`CLAUDE.md`, `.claude-docs`) | not configurable | travels with the code |
-| `project.md`, imported notes | by layer, by project | |
-| L2 (`SESSION.md`) | by layer, by project | |
-| L2 archive | by layer, by project | defaults to the L2 storage |
+| `project.md`, imported notes (the `project` layer) | by layer, by project | |
+| `CORE.md` and the task journals in `_tasks/`; `SESSION.md` in a project still on it (the `session` layer) | by layer, by project | |
+| Closed tasks in `_tasks/archive/`, `CORE.archive.*`, `SESSION.archive.*` (the `archive` layer) | by layer, by project | defaults to the storage of the `session` layer |
+
+What a repository itself holds (`CLAUDE.md`, `.claude-docs/`) is not memory and is not synced: it travels with the code.
 
 The most specific rule wins:
 

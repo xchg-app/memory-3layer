@@ -85,7 +85,6 @@ memory-3layer core init                 # move a project from SESSION.md to CORE
 memory-3layer sync init <git address>   # set the default storage
 memory-3layer sync status               # state of each storage
 memory-3layer hooks                     # what the hooks did on this machine, and what failed
-memory-3layer doctor                    # is this install in working order
 memory-3layer secret put <name>         # store a secret, then write secret://<name> in memory
 memory-3layer key                       # this project's key
 memory-3layer                           # all commands
@@ -111,7 +110,6 @@ templates/, memory/   templates for IDENTITY.md and a memory hub's README
 tools/package.sh      builds a package for one harness
 tools/publish.sh      publishes a package to its repository
 install.sh            manual install into ~/.claude
-uninstall.sh          removes a manual install; memory stays
 ```
 
 Tests, in bash, also run in CI:
