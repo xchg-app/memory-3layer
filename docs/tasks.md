@@ -114,6 +114,10 @@ After a compaction, and when a session is resumed, the state of the task bound t
 
 Claude Code gives an agent a hook's context whole only up to 10,000 characters. A longer one is saved to a file, and the agent gets the path and the first 2,000 characters, with no request to read the rest. On one machine the context was over the limit at 106 of 120 compactions, 87 of 110 resumes and 79 of 166 starts, and the file was read after 2, 0 and 20 of them: the brief and the task's state, which stood last, mostly did not arrive. The limit is counted for each hook, so the context has two parts, each from a hook of its own and each kept within `CONTEXT_CHARS` (9500, `0` for no limit): `context --part identity` is the profile, `context --part project` is everything above. In the project part the rules and notes are counted first, and the rest is given out in order: the task's state after a compaction or a resume (at least six tenths), the active tasks, the brief, the task's state at a plain start, the closed tasks. What does not fit is cut at a line end and names the command that prints the rest. A task's state loses its older notes and decisions first, then the end of its checkpoint; `next` and the blocker stay. Without `--part` the context is one text and nothing is cut, which is what Qwen Code and Codex get: their limit is not known.
 
+`# Brief` runs from that heading to the next first-level heading. It is limited to `CORE_BRIEF_BYTES`, 5000 by default. Past that it is cut, and the agent is told so and asked to shorten it. If there is no brief, the agent is asked to read the file.
+
+Size warnings on `CORE.md` fire at 40 KB and 80 KB. Only `# Brief` is injected, so the size costs nothing by itself; the limits keep the file one an agent still rewrites. They were 20 KB and 40 KB until `CORE.md` took in what `project.md` held.
+
 ## Compaction
 
 An agent gets no turn before a compaction: it starts as soon as the PreCompact hook returns, and what the hook prints goes to the summarizer as instructions for the summary. Until 8.0.6 the hook printed a reminder to log the work. Of 125 compactions on one machine, the agent saw it before none; in 95 the summarizer turned it into a line of the summary, "pre-compact flush, could not be done without tools".
@@ -124,9 +128,20 @@ A session bound to no task has no journal to write to, and the hook does not ope
 
 This is the one place where a hook writes memory. The turns go where the journal goes: in a shared hub the other members read them.
 
-`# Brief` runs from that heading to the next first-level heading. It is limited to `CORE_BRIEF_BYTES`, 5000 by default. Past that it is cut, and the agent is told so and asked to shorten it. If there is no brief, the agent is asked to read the file.
+## Hook runs
 
-Size warnings on `CORE.md` fire at 40 KB and 80 KB. Only `# Brief` is injected, so the size costs nothing by itself; the limits keep the file one an agent still rewrites. They were 20 KB and 40 KB until `CORE.md` took in what `project.md` held.
+A hook that fails says so to nobody: the harness goes on without it, and the session looks like one where there was nothing to say. So the client keeps a journal of what its hooks did, `hooks.log` in the state directory (`memory-3layer path state`), one line a run: the time, the event, the outcome, the session, the project, and facts as `key=value`. It stays on the machine and holds no text of the user's and nothing from memory.
+
+| Event | Recorded | `degraded` | `failed` |
+|---|---|---|---|
+| `SessionStart` | `source`, the part, its size in characters, the task the session is bound to | the context was cut (`cut=context,profile,brief,task`) | the project part came out empty |
+| `PreCompact` | `trigger`, the task, how many user turns were copied | no turn found in a transcript that was given (`transcript=missing\|unread`, `python3=missing`), the turns refused as holding a secret, no session id from the harness | the record was not written |
+| `SessionEnd` | `reason` | | |
+| `Refresh` | the index refresh of a session start, when it ran | | `qmd update` failed |
+
+The guard and the sync tick run at every tool call and are not recorded; sync has `sync status`.
+
+`memory-3layer hooks [--days N]` sums up the last 7 days: runs by event and outcome, the degraded and failed ones line by line, and for each compaction what the next session start of the same session said. `compact` is the usual order. `resume` is a session compacted while it was idle: the harness compacts in the background and reports no start after a compaction, so the session is given its task's state as at any resume and is not told that its context was compacted. Whether that happens, and how often, is what this count is for. The journal is cut to its newer half when it passes `HOOK_LOG_BYTES` (1000000).
 
 ## Sync
 

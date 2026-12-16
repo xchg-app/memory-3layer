@@ -98,6 +98,7 @@ The session-start hook refreshes the text index at most every 6 hours. Vectors a
 | `CONTEXT_CHARS` | 9500 | characters one part of the session context may take; 0 for no limit |
 | `TASK_COMPACT_TURNS` | 5 | last user turns the pre-compaction hook copies into the task's journal; 0 for none |
 | `TASK_COMPACT_TURN_CHARS` | 600 | characters of each such turn |
+| `HOOK_LOG_BYTES` | 1000000 | size at which the journal of hook runs (`memory-3layer hooks`) is cut to its newer half |
 | `MEMORY_3LAYER_STDIN_WAIT` | 10 | seconds `task open`, `log` and `close` wait for text on stdin |
 
 For projects still on `SESSION.md`:

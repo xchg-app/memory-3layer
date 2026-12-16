@@ -1,5 +1,14 @@
 # Changelog
 
+## v8.0.7 — 2026-12-16 — A journal of hook runs
+
+A hook that fails says so to nobody: the harness goes on without it. 8.0.6 was found by reading transcripts after the fact; this is the record to read instead.
+
+- Each session start, compaction, session end and index refresh is a line of `hooks.log` in the state directory: the time, the event, the outcome, the session, the project and facts as `key=value`. A run that did its work in part is `degraded`: a context that was cut, a compaction with no user turn found in the transcript, turns refused as holding a secret. A run that did not do it is `failed`: a compaction record that was not written, an index refresh that broke. The journal stays on the machine and holds no text of the user's.
+- `memory-3layer hooks [--days N]` sums it up: runs by event and outcome, the degraded and failed ones, and for each compaction what the next session start of the same session said. A compaction followed by `resume` and not `compact` is a session compacted while it was idle, which is not told that its context was compacted. Whether Claude Code does that here, and how often, is not known yet: this count is how it will be.
+- `/memory status` shows the same summary.
+- The `SessionEnd` hook records the end of the session before it syncs.
+
 ## v8.0.6 — 2026-12-16 — What reaches the agent at a session start and around a compaction
 
 A check of one machine's Claude Code transcripts, 125 compactions and 396 session starts, found that two things the design relied on mostly did not reach the agent.

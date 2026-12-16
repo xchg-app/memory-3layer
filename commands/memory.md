@@ -20,7 +20,7 @@ Manage memory protocol behaviour. Default is **explicit-promotion** mode (user m
 
 ## How to execute
 
-1. For **status**: run `qmd status` and `qmd collection list` via Bash, plus read the auto-capture flag from `$(memory-3layer path state)/auto` (presence = on, absence = off). Report concisely.
+1. For **status**: run `qmd status` and `qmd collection list` via Bash, plus read the auto-capture flag from `$(memory-3layer path state)/auto` (presence = on, absence = off). Then run `memory-3layer hooks`: it sums up what the hooks did in the last 7 days. Report concisely, and name every `degraded` or `failed` run with what its note says.
 
 2. For **`auto on`**: `touch "$(memory-3layer path state)/auto"`. Then explicitly tell the user: *"Auto-capture: ON for this session. I'll start writing observations to SESSION.md/gotchas without waiting for 'запомни'. Use `/memory auto off` to stop."*
 

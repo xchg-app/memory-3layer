@@ -16,6 +16,7 @@ m() { bash "$BIN" "$@"; }
 P="$HOME/.local/share/memory-3layer/projects/github.com/o/r"
 J="$P/_tasks"
 FAKE="ghp""_$(printf 'a1B2%.0s' {1..9})a1"
+L="$HOME/.local/state/memory-3layer/hooks.log"; last() { tail -n1 "$L" | tr '\t' ' '; }
 
 # --- old format is untouched until a project moves ---
 mkdir -p "$P"; printf -- '---\nlast_updated: 2026-01-01T00:00:00Z\n---\n# Goal\nold goal\n' > "$P/SESSION.md"
@@ -126,6 +127,7 @@ out=$(echo '{"session_id":"sess-none","trigger":"auto"}' | bash "$REPO/hooks/pre
 has "pre-compact: the summary of an unbound session is to say so" "$out" "written to no memory-3layer task"
 has "pre-compact: and names the open tasks" "$out" "par"
 hasnt "pre-compact: plain text, not JSON" "$out" "systemMessage"
+ok "hook journal: a compaction of a session with no task" "$(last | cut -d' ' -f2-)" "PreCompact ok sess-none github.com/o/r trigger=auto task=none"
 printf '%s\n' '{"type":"user","message":{"role":"user","content":"first ask"}}' \
   '{"type":"user","isMeta":true,"message":{"role":"user","content":"a caveat"}}' \
   '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"tool output"}]}}' \
@@ -137,6 +139,7 @@ out=$(printf '{"session_id":"sess-one","trigger":"auto","transcript_path":"%s"}'
 has "pre-compact: the summary of a bound session names its task" "$out" 'task "par"'
 ok "pre-compact: one record is written to the task" "$(( $(grep -c '^## ' "$J/par.md") - before ))" 1
 has "the record is marked as the hook's" "$(grep '^## ' "$J/par.md" | tail -n1)" " by:hook"
+ok "hook journal: the task and how many turns were copied" "$(last | cut -d' ' -f2-)" "PreCompact ok sess-one github.com/o/r trigger=auto task=par turns=2"
 rec=$(awk '/ by:hook$/ { on = 1 } on' "$J/par.md")
 has "it holds the trigger" "$rec" "(auto)"
 has "it holds the user turns" "$rec" "1. first ask"
@@ -152,8 +155,16 @@ printf '{"type":"user","message":{"role":"user","content":"my token is %s"}}\n' 
 printf '{"session_id":"sess-one","trigger":"manual","transcript_path":"%s"}' "$T/tr2.jsonl" | bash "$REPO/hooks/pre-compact.sh" >/dev/null
 hasnt "a secret in a user turn stays out of the journal" "$(cat "$J/par.md")" "$FAKE"
 has "and the record says the turns are left out" "$(tail -n 5 "$J/par.md")" "left out"
+ok "hook journal: refused turns are a degraded run" "$(last | cut -d' ' -f2-)" "PreCompact degraded sess-one github.com/o/r trigger=manual task=par turns=refused"
+hasnt "hook journal: nothing of what the user typed" "$(cat "$L")" "token"
+printf '{"session_id":"sess-one","trigger":"auto","transcript_path":"%s"}' "$T/none.jsonl" | bash "$REPO/hooks/pre-compact.sh" >/dev/null
+has "hook journal: a transcript that is not there" "$(last)" "PreCompact degraded sess-one github.com/o/r trigger=auto task=par turns=0 transcript=missing"
+echo 'not a transcript' > "$T/tr3.jsonl"
+printf '{"session_id":"sess-one","trigger":"auto","transcript_path":"%s"}' "$T/tr3.jsonl" | bash "$REPO/hooks/pre-compact.sh" >/dev/null
+has "hook journal: a transcript with no turn found in it" "$(last)" "degraded sess-one github.com/o/r trigger=auto task=par turns=0 transcript=unread"
 printf '{"session_id":"sess-one","transcript_path":"%s"}' "$T/tr.jsonl" | TASK_COMPACT_TURNS=0 bash "$REPO/hooks/pre-compact.sh" >/dev/null
 hasnt "TASK_COMPACT_TURNS=0 copies no turns" "$(tail -n 4 "$J/par.md")" "first ask"
+has "hook journal: no turns asked for is not a fault" "$(last)" "PreCompact ok sess-one github.com/o/r trigger=unknown task=par turns=0"
 has "a long next gets a hint" "$(head -c 400 /dev/zero | tr '\0' x | m task log par next)" "only the step ahead"
 has "another directory: the bound task is found" "$(cd "$T" && echo "from outside" | m task log par note 2>&1; grep -c 'from outside' "$J/par.md")" "1"
 CLAUDE_CODE_SESSION_ID=sess-two m task resume ship >/dev/null
@@ -344,5 +355,45 @@ ok "identity part is valid json" "$(part identity startup | python3 -c 'import j
 rm "$(m path identity)"; ok "no profile: the identity part says nothing" "$(part identity startup)" ""
 printf 'who i am\n' > "$(m path identity)"
 echo done | CLAUDE_CODE_SESSION_ID=sess-big m task close big >/dev/null
+
+# --- the journal of hook runs ---
+start() { printf '{"hook_event_name":"SessionStart","source":"%s","session_id":"%s"}' "$1" "$2" | CLAUDE_CODE_SESSION_ID= m context ${3:+--part "$3"} >/dev/null; }
+compact() { printf '{"session_id":"%s","trigger":"auto"}' "$1" | bash "$REPO/hooks/pre-compact.sh" >/dev/null; }
+before=$(wc -l < "$L"); m context >/dev/null; m context --part project >/dev/null
+ok "hook journal: a context asked for by hand is no hook run" "$(wc -l < "$L" | tr -d ' ')" "$(echo $before)"
+start startup sess-two project
+has "hook journal: a session start, its source and its task" "$(last)" "SessionStart ok sess-two github.com/o/r source=startup part=project chars="
+has "hook journal: the task the session is bound to" "$(last)" " task=ship"
+start startup sess-two identity
+has "hook journal: the profile is a run of its own" "$(last)" "SessionStart ok sess-two github.com/o/r source=startup part=identity chars="
+CONTEXT_CHARS=1600 start resume sess-two project
+has "hook journal: a context that was cut is a degraded run" "$(last)" "SessionStart degraded sess-two github.com/o/r source=resume part=project"
+has "hook journal: and says what was cut" "$(last)" " cut="
+echo '{"session_id":"sess-two","reason":"logout"}' | bash "$REPO/hooks/session-end.sh"
+ok "hook journal: the end of a session" "$(last | cut -d' ' -f2-)" "SessionEnd ok sess-two github.com/o/r reason=logout"
+rm "$L"; has "hooks: nothing recorded yet" "$(m hooks)" "No hook run is recorded yet"
+compact idle-a; start resume idle-a project; start resume idle-a identity
+compact live-b; start compact live-b project
+compact twice-c; compact twice-c
+compact lone-d
+out=$(m hooks)
+has "hooks: runs by event" "$out" "PreCompact    ok 5"
+has "hooks: compactions counted" "$out" "Compactions: 5."
+has "hooks: a compaction followed by a compact start" "$out" "compact  1"
+has "hooks: a compaction followed by a resume" "$out" "resume   1  (compacted while idle"
+has "hooks: a compaction followed by another" "$out" "none     1"
+has "hooks: a compaction with no session start yet" "$out" "not yet  2"
+hasnt "hooks: no faults, no list of them" "$out" "Degraded and failed"
+echo goal | CLAUDE_CODE_SESSION_ID=sess-j m task open jrn >/dev/null
+printf '{"session_id":"sess-j","transcript_path":"%s"}' "$T/none.jsonl" | bash "$REPO/hooks/pre-compact.sh" >/dev/null
+has "hooks: a degraded run is listed" "$(m hooks)" "PreCompact  degraded  github.com/o/r  trigger=unknown task=jrn turns=0 transcript=missing"
+sed -i.bak 's/^[0-9-]*T/2001-01-01T/' "$L"; rm -f "$L.bak"
+has "hooks: old runs are left out" "$(m hooks)" "  none"
+has "hooks: --days reaches them" "$(m hooks --days 20000)" "Compactions: 6."
+m hooks --days x >/dev/null 2>&1; ok "hooks: --days takes a number" $? 2
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do HOOK_LOG_BYTES=1000 start startup "roll-$i" project; done
+sz=$(wc -c < "$L"); ok "hook journal: kept under its limit" "$(( sz <= 1000 && sz > 0 ))" 1
+has "hook journal: the newest run stays" "$(tail -n1 "$L" | cut -f4)" "roll-12"
+ok "hook journal: it starts at a whole line" "$(head -n1 "$L" | cut -f2)" "SessionStart"
 
 echo; if [[ $fail -eq 0 ]]; then echo "all $n passed"; else echo "FAILED"; exit 1; fi

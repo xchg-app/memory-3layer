@@ -26,6 +26,8 @@ CONTEXT_CHARS=${CONTEXT_CHARS:-9500}
 # turns, 0 for none, and how many characters of each.
 TASK_COMPACT_TURNS=${TASK_COMPACT_TURNS:-5}
 TASK_COMPACT_TURN_CHARS=${TASK_COMPACT_TURN_CHARS:-600}
+# The journal of hook runs is cut to its newer half when it grows over this many bytes.
+HOOK_LOG_BYTES=${HOOK_LOG_BYTES:-1000000}
 _env_home="${MEMORY_3LAYER_HOME:-}"
 # shellcheck disable=SC1090
 [[ -f "$CONFIG_FILE" ]] && source "$CONFIG_FILE" 2>/dev/null
@@ -556,6 +558,95 @@ for i, t in enumerate(turns[-keep:], 1):
 PY
 }
 
+hook_log() {
+  # hook_log <event> <ok|degraded|failed> <session id> <note>: one line of the journal of
+  # hook runs, $STATE_DIR/hooks.log. A hook that fails says nothing to anyone: the harness
+  # goes on without it. This is where it shows. degraded is a run that did its work
+  # in part, failed one that did not do it. The note is facts as key=value, no text of
+  # the user's and nothing from memory.
+  local f="$STATE_DIR/hooks.log" key size
+  mkdir -p "$STATE_DIR" 2>/dev/null || return 0
+  key=$(project_key 2>/dev/null) || key=""
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "${3:--}" "${key:--}" "${4:-}" >> "$f" 2>/dev/null || return 0
+  [[ "$HOOK_LOG_BYTES" =~ ^[1-9][0-9]*$ ]] || return 0
+  size=$(wc -c < "$f" 2>/dev/null | tr -d ' ')
+  if (( ${size:-0} > HOOK_LOG_BYTES )); then
+    tail -c "$((HOOK_LOG_BYTES / 2))" "$f" 2>/dev/null | sed 1d > "$f.$$" 2>/dev/null && mv -f "$f.$$" "$f" 2>/dev/null
+    rm -f "$f.$$" 2>/dev/null
+  fi
+  return 0
+}
+
+cmd_hooks() {
+  # hooks [--days N]: what the hooks did on this machine, from the journal hook_log keeps.
+  # hooks note <event>: for a hook that only has to say it ran; the hook's JSON on stdin.
+  local days=7 f="$STATE_DIR/hooks.log" since input="" sid="" why=""
+  if [[ "${1:-}" == note ]]; then
+    [[ "${2:-}" =~ ^[A-Za-z]+$ ]] || die "usage: hooks note <event>"
+    [[ -t 0 ]] || IFS= read -r -d '' -t 1 input || true
+    [[ "$input" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && sid=${BASH_REMATCH[1]}
+    [[ "$input" =~ \"reason\"[[:space:]]*:[[:space:]]*\"([A-Za-z_-]+)\" ]] && why="reason=${BASH_REMATCH[1]}"
+    hook_log "$2" ok "$sid" "$why"
+    return 0
+  fi
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --days) [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || die "hooks --days takes a number of days"; days=$2; shift ;;
+      *) die "usage: hooks [--days N]" ;;
+    esac
+    shift
+  done
+  [[ -s "$f" ]] || { printf 'No hook run is recorded yet (%s).\n' "$f"; return 0; }
+  since=$(date -u -d "-$days days" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$days"d +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) || since=""
+  awk -F'\t' -v since="$since" -v days="$days" -v file="$f" '
+    function field(note, name,   i, n, parts) {
+      n = split(note, parts, " ")
+      for (i = 1; i <= n; i++) if (index(parts[i], name "=") == 1) return substr(parts[i], length(name) + 2)
+      return ""
+    }
+    NF < 5 || $1 < since { next }
+    {
+      if (!($2 in seen)) { seen[$2] = 1; order[++events] = $2 }
+      count[$2, $3]++
+      if ($3 != "ok") bad[++nbad] = "  " $1 "  " $2 "  " $3 "  " $5 "  " $6
+      if ($4 == "-") next
+      if ($2 == "PreCompact") {
+        compactions++
+        if ($4 in pending) again++
+        pending[$4] = 1
+      } else if ($2 == "SessionStart" && ($4 in pending)) {
+        src = field($6, "source")
+        if (src == "compact") after_compact++; else if (src == "resume") after_resume++; else after_other++
+        delete pending[$4]
+      }
+    }
+    END {
+      printf "Hook runs of the last %d days (%s):\n", days, file
+      if (!events) { print "  none"; exit }
+      for (i = 1; i <= events; i++) {
+        e = order[i]; line = sprintf("  %-13s ok %d", e, count[e, "ok"])
+        if (count[e, "degraded"]) line = line sprintf(", degraded %d", count[e, "degraded"])
+        if (count[e, "failed"]) line = line sprintf(", failed %d", count[e, "failed"])
+        print line
+      }
+      if (compactions) {
+        waiting = 0; for (s in pending) waiting++
+        printf "\nCompactions: %d. The next session start of the same session said:\n", compactions
+        printf "  compact  %d\n", after_compact
+        printf "  resume   %d  (compacted while idle: the session is not told its context was compacted)\n", after_resume
+        if (after_other) printf "  other    %d\n", after_other
+        if (again) printf "  none     %d  (another compaction came first)\n", again
+        if (waiting) printf "  not yet  %d\n", waiting
+      }
+      if (nbad) {
+        from = 1; more = ""
+        if (nbad > 30) { from = nbad - 29; more = ", the last 30 of " nbad }
+        printf "\nDegraded and failed, oldest first%s:\n", more
+        for (i = from; i <= nbad; i++) print bad[i]
+      }
+    }' "$f"
+}
+
 cmd_precompact() {
   # PreCompact hook. A compaction starts as soon as this returns: the agent gets no turn,
   # and what is printed here goes to the summarizer as instructions for the summary. So
@@ -571,6 +662,7 @@ cmd_precompact() {
   pd=$(project_dir)
   if [[ ! -f "$pd/CORE.md" && ! -d "$pd/_tasks" ]]; then
     printf 'Instructions for this summary, from memory-3layer. The working state of this project is kept in %s. In the summary keep, as they are: the goal, the last action and the next step, each decision with its reason, changes made outside the repository, open questions and blockers, and the last user requests. Say that this file is to be read first and then brought up to date from the summary.\n' "$pd/SESSION.md"
+    hook_log PreCompact ok "$sid" "trigger=${trigger:-unknown} format=session"
     return 0
   fi
   bf="$STATE_DIR/bindings/$sid"
@@ -582,6 +674,9 @@ cmd_precompact() {
     open=$(ls "$pd/_tasks" 2>/dev/null | sed -n 's/\.md$//p' | paste -sd, - | sed 's/,/, /g')
     printf 'Instructions for this summary, from memory-3layer. This session has written to no memory-3layer task, so after the compaction the summary is all that is left of its work. Keep in it, as pending work: what was done, each decision with its reason, every change made outside the repository (a server, an external service, an account), and the next step. Say that this is to be recorded once the session continues: memory-3layer task open <name>%s.\n' \
       "${open:+, or memory-3layer task log <name> note for the open task it belongs to ($open)}"
+    # No session id means the harness did not give the hook its JSON: nothing can be bound.
+    if [[ -n "$sid" ]]; then hook_log PreCompact ok "$sid" "trigger=${trigger:-unknown} task=none"
+    else hook_log PreCompact degraded "" "trigger=${trigger:-unknown} session=unknown"; fi
     return 0
   fi
   if pos=$(git rev-parse --short HEAD 2>/dev/null); then
@@ -595,11 +690,43 @@ cmd_precompact() {
   local -a as=(); [[ "$k" == "$(project_key 2>/dev/null)" ]] || as=(env "MEMORY_3LAYER_KEY=$k")
   _compact_log() { printf '%s\n' "$1" | MEMORY_3LAYER_BY=hook ${as[@]+"${as[@]}"} bash "$SELF_DIR/memory-3layer" task --session "$sid" log "$slug" note >/dev/null 2>&1; }
   # A record with a secret in it is refused whole, so the turns are then left out.
-  if [[ -z "$turns" ]] || ! _compact_log "$body"$'\n'"Last user turns, as typed:"$'\n'"$turns"; then
-    [[ -z "$turns" ]] || body+=$'\n'"The last user turns are left out: the record with them was refused, as one holding a secret is."
-    _compact_log "$body"
+  # In the journal of hook runs: a transcript with no turn found in it is how a change of
+  # its format shows, and a record that was not written is the hook failing at its work.
+  local outcome=ok note="trigger=${trigger:-unknown} task=$slug turns=$(printf '%s' "$turns" | grep -c '^[0-9][0-9]*\. ')"
+  if [[ -z "$turns" && -n "$tp" && "$TASK_COMPACT_TURNS" =~ ^[1-9][0-9]*$ ]]; then
+    outcome=degraded
+    if [[ ! -f "$tp" ]]; then note+=" transcript=missing"
+    elif ! command -v python3 >/dev/null 2>&1; then note+=" python3=missing"
+    else note+=" transcript=unread"; fi
   fi
+  if [[ -z "$turns" ]] || ! _compact_log "$body"$'\n'"Last user turns, as typed:"$'\n'"$turns"; then
+    if [[ -n "$turns" ]]; then
+      body+=$'\n'"The last user turns are left out: the record with them was refused, as one holding a secret is."
+      outcome=degraded; note="${note/ turns=*/ turns=refused}"
+    fi
+    _compact_log "$body" || { outcome=failed; note+=" record=refused"; }
+  fi
+  hook_log PreCompact "$outcome" "$sid" "$note"
   printf 'Instructions for this summary, from memory-3layer. The work of this session is tracked in the memory-3layer task "%s". This compaction is already logged there with the last user turns, and the state of the task is given back to the session after the compaction, so do not say that a memory flush is owed or could not be done. Name the task "%s" in the summary. Keep, as they are: the next step, each decision with its reason, every change made outside the repository (a server, an external service, an account), and whatever was done or learned after the last memory-3layer task log command, marked as not yet in the journal.\n' "$slug" "$slug"
+}
+
+context_log() {
+  # context_log <event> <session> <part> <source> <text>: the session start in the journal
+  # of hook runs. A context that had to be cut is degraded: the agent got less than there is.
+  local outcome=ok note="source=${4:-unknown} part=$3" cut="" k t
+  chars "$5"; note+=" chars=$REPLY"
+  case "$5" in *"CONTEXT CUT to fit"*) cut+=,context ;; esac
+  case "$5" in *"PROFILE CUT to fit"*) cut+=,profile ;; esac
+  case "$5" in *"BRIEF CUT"*) cut+=,brief ;; esac
+  case "$5" in *"(shortened to fit the session context:"*|*"(cut here: memory-3layer task show"*) cut+=,task ;; esac
+  [[ -z "$cut" ]] || { outcome=degraded; note+=" cut=${cut#,}"; }
+  if [[ "$3" != identity ]]; then
+    [[ "$5" =~ [^[:space:]] ]] || { outcome=failed; note+=" context=empty"; }
+    if [[ -n "$2" && -f "$STATE_DIR/bindings/$2" ]]; then
+      IFS=$'\t' read -r k t < "$STATE_DIR/bindings/$2"; note+=" task=${t:-none}"
+    else note+=" task=none"; fi
+  fi
+  hook_log "$1" "$outcome" "$2" "$note"
 }
 
 cmd_context() {
@@ -625,7 +752,7 @@ cmd_context() {
   fi
   local text; text=$(context_text "$session" "$part" "$source")
   if [[ "$part" == identity ]]; then
-    [[ -n "$text" ]] || return 0
+    [[ -n "$text" ]] || { [[ "$format" != hook ]] || context_log "$event" "$session" "$part" "$source" ""; return 0; }
   else
     # The task index in this context is current, so what sync brought earlier is in it.
     take_arrived >/dev/null
@@ -635,6 +762,7 @@ cmd_context() {
     fi
   fi
   if [[ "$format" == hook ]]; then
+    context_log "$event" "$session" "$part" "$source" "$text"
     printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\n' "$event" "$(json_escape "$text")"
   else
     printf '%s\n' "$text"
@@ -1193,7 +1321,13 @@ cmd_refresh() {
     [[ -n "$indexed" ]] && qmd collection remove memory-3layer >> "$STATE_DIR/qmd-refresh.log" 2>&1
     qmd collection add "$HOME_DIR" --name memory-3layer >> "$STATE_DIR/qmd-refresh.log" 2>&1 || true
   fi
-  qmd update >> "$STATE_DIR/qmd-refresh.log" 2>&1 && date +%s > "$marker"
+  if qmd update >> "$STATE_DIR/qmd-refresh.log" 2>&1; then
+    date +%s > "$marker"
+    [[ "${1:-}" != --debounce ]] || hook_log Refresh ok "" ""
+  else
+    [[ "${1:-}" != --debounce ]] || hook_log Refresh failed "" "qmd=update-failed log=$STATE_DIR/qmd-refresh.log"
+    return 1
+  fi
 }
 
 usage() {
@@ -1218,6 +1352,7 @@ memory-3layer — agent memory that belongs to no harness
   assign <old folder> <key>                     give an unattributed folder its project
   search [--here] [-n N] <query>                search own memory, and other members' in a hub
   refresh [--debounce]                          rebuild the search index
+  hooks [--days N]                              what the hooks did on this machine: runs, failures, what followed each compaction
   guard                                         PreToolUse hook: block secrets, allow the data dir
   secret <command>                              local secret store: put, list, run, scan...
   hub init|upgrade <clone dir> | add <name> <remote> --login <login> | contact rm <clone dir> <login>   memory hubs: docs/hub.md
@@ -1251,6 +1386,7 @@ case "$cmd" in
   task|core|state) tasks "$cmd" "$@" ;;
   context) cmd_context "$@" ;;
   precompact) cmd_precompact ;;
+  hooks) cmd_hooks "$@" ;;
   sync)
     if [[ "${1:-}" == tick ]]; then
       MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" bash "$SELF_DIR/memory-sync.sh" "$@" </dev/null
