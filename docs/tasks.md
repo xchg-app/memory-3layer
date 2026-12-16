@@ -81,13 +81,13 @@ Only the latest checkpoint is shown, so a later one written as a report on the l
 
 A checkpoint may be written before it is due. Agents do so when a task is handed over (a stage is done, the user ends the session, a deploy went out), and that is a good moment for one, as long as it is the whole state.
 
-When the records after the last checkpoint pass `TASK_CHECKPOINT_BYTES`, 40000 by default and `0` for never, the index marks the task `checkpoint due`, and `task log` and `task show` ask for one on every call. Nothing is refused: a refused record is a lost record. The pre-compaction reminder asks too, since that is the last moment the agent still has the whole context.
+When the records after the last checkpoint pass `TASK_CHECKPOINT_BYTES`, 40000 by default and `0` for never, the index marks the task `checkpoint due`, and `task log` and `task show` ask for one on every call. Nothing is refused: a refused record is a lost record. Nothing asks before a compaction: an agent gets no turn there.
 
 Records stay in the journal. Moving the older ones out would need a rule for sync, where another machine's copy brings them back, and the file's size has shown no cost.
 
 ## Closing a task
 
-`task close` needs the result and moves the journal, complete, to `_tasks/archive/`, with its files directory. Before closing, the agent moves what must outlive the task into `CORE.md`. The session context and the pre-compaction reminder both say that a task whose work is done is closed, because an agent left to itself keeps finished tasks open. There are no separate stubs: the list of closed tasks is computed from the archive's `close` records, so nothing else grows.
+`task close` needs the result and moves the journal, complete, to `_tasks/archive/`, with its files directory. Before closing, the agent moves what must outlive the task into `CORE.md`. The session context says that a task whose work is done is closed, because an agent left to itself keeps finished tasks open. There are no separate stubs: the list of closed tasks is computed from the archive's `close` records, so nothing else grows.
 
 The first line of the result is what a later session sees of the task: the list of closed tasks shows the day, the name and that line. So `close` refuses a first line over 160 characters (`TASK_CLOSED_CHARS`), and asks for one sentence on what now exists or is known. The list holds every closed task, newest first, up to 3 KB (`TASK_CLOSED_BYTES`); the older ones are counted. It used to be the last five names, and an agent that saw only names did not look into memory: it told the user nothing had been done. Under the list the context says that memory holds more than is shown, and to search before answering that something was not done or is not known.
 
@@ -108,9 +108,21 @@ Injected, so it can't be skipped:
     <# Brief from CORE.md>
     Commands: memory-3layer task show <slug>, state. Rules: the protocol skill.
 
-Not every session needs a task: work finished and committed within one is held by git. What is lost is work with steps still ahead and changes outside the repository, and commits don't show either: of five sessions without a record, the one that lost the most made no commit at all. So the signal is the session's length. A session that reaches its third request (`TASK_NUDGE_TURNS`, `0` for never) without writing to a task is told so once, after a tool call, with the open tasks named; the Stop hook counts the turns. The pre-compaction reminder says the same to a session that is still unbound. Neither blocks anything.
+Not every session needs a task: work finished and committed within one is held by git. What is lost is work with steps still ahead and changes outside the repository, and commits don't show either: of five sessions without a record, the one that lost the most made no commit at all. So the signal is the session's length. A session that reaches its third request (`TASK_NUDGE_TURNS`, `0` for never) without writing to a task is told so once, after a tool call, with the open tasks named; the Stop hook counts the turns. A session that is compacted while still unbound is told so after the compaction. Neither blocks anything.
 
-After a compaction, the state of the task bound to this session is added. An unbound session picks a task with `task resume`, or opens one.
+After a compaction, and when a session is resumed, the state of the task bound to this session comes first. An unbound session picks a task with `task resume`, or opens one.
+
+Claude Code gives an agent a hook's context whole only up to 10,000 characters. A longer one is saved to a file, and the agent gets the path and the first 2,000 characters, with no request to read the rest. On one machine the context was over the limit at 106 of 120 compactions, 87 of 110 resumes and 79 of 166 starts, and the file was read after 2, 0 and 20 of them: the brief and the task's state, which stood last, mostly did not arrive. The limit is counted for each hook, so the context has two parts, each from a hook of its own and each kept within `CONTEXT_CHARS` (9500, `0` for no limit): `context --part identity` is the profile, `context --part project` is everything above. In the project part the rules and notes are counted first, and the rest is given out in order: the task's state after a compaction or a resume (at least six tenths), the active tasks, the brief, the task's state at a plain start, the closed tasks. What does not fit is cut at a line end and names the command that prints the rest. A task's state loses its older notes and decisions first, then the end of its checkpoint; `next` and the blocker stay. Without `--part` the context is one text and nothing is cut, which is what Qwen Code and Codex get: their limit is not known.
+
+## Compaction
+
+An agent gets no turn before a compaction: it starts as soon as the PreCompact hook returns, and what the hook prints goes to the summarizer as instructions for the summary. Until 8.0.6 the hook printed a reminder to log the work. Of 125 compactions on one machine, the agent saw it before none; in 95 the summarizer turned it into a line of the summary, "pre-compact flush, could not be done without tools".
+
+So `memory-3layer precompact` does what needs no agent. For a session bound to a task it appends a `note` whose header carries `by:hook`: the trigger, the branch, `HEAD` and the number of uncommitted files, and the last `TASK_COMPACT_TURNS` user turns (5, `0` for none) as typed, each cut at `TASK_COMPACT_TURN_CHARS` (600). The turns are read from the harness's transcript with python3; without it, or with a transcript in another format, the record has the rest. A record with a secret in it is refused like any other, and is then written without the turns. `task show` gives the latest such record apart from the agent's notes, so it does not push them out, and a checkpoint written after it stands for it too. The summarizer is told to name the task and to keep the next step, the decisions with their reasons, changes outside the repository, and what was done after the last record.
+
+A session bound to no task has no journal to write to, and the hook does not open one: a task's name and goal need judgment. Its summary is told to keep the work as pending, and the session start that follows the compaction tells the agent to record it.
+
+This is the one place where a hook writes memory. The turns go where the journal goes: in a shared hub the other members read them.
 
 `# Brief` runs from that heading to the next first-level heading. It is limited to `CORE_BRIEF_BYTES`, 5000 by default. Past that it is cut, and the agent is told so and asked to shorten it. If there is no brief, the agent is asked to read the file.
 
@@ -153,7 +165,6 @@ After two weeks of real work on this repository:
 
 ## Open
 
-- Verbatim recent turns: a hook would do this mechanically, but that bypasses "the agent writes the memory". Left out of the first version; `CORE.md` and journals have to show whether they're missed.
 - Search over tasks and archives: a separate review after the first version. Journals and archives are plain markdown, so qmd indexes them as they are.
 - Codex: session id and hook behaviour are unverified.
 - A task closed on one machine while another keeps logging to it comes back as active, with the archive beside it. That copy holds records written after the close, so it stays and shows as active.

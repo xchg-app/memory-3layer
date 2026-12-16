@@ -121,14 +121,50 @@ tick Stop sess-none; tick Stop sess-none
 has "third request without a task: told" "$(tick PostToolUse sess-none)" "NO TASK YET"
 ok "told once" "$(tick PostToolUse sess-none)" ""
 tick Stop sess-one; tick Stop sess-one; ok "a session with a task is not told" "$(tick PostToolUse sess-one)" ""
-has "pre-compact: an unbound session is told" "$(echo '{"session_id":"sess-none"}' | bash "$REPO/hooks/pre-compact.sh")" "WRITTEN TO NO TASK"
-hasnt "pre-compact: a bound one is not" "$(echo '{"session_id":"sess-one"}' | bash "$REPO/hooks/pre-compact.sh")" "WRITTEN TO NO TASK"
+# --- compaction: the agent gets no turn, so the hook writes and the summary is instructed ---
+out=$(echo '{"session_id":"sess-none","trigger":"auto"}' | bash "$REPO/hooks/pre-compact.sh")
+has "pre-compact: the summary of an unbound session is to say so" "$out" "written to no memory-3layer task"
+has "pre-compact: and names the open tasks" "$out" "par"
+hasnt "pre-compact: plain text, not JSON" "$out" "systemMessage"
+printf '%s\n' '{"type":"user","message":{"role":"user","content":"first ask"}}' \
+  '{"type":"user","isMeta":true,"message":{"role":"user","content":"a caveat"}}' \
+  '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"tool output"}]}}' \
+  '{"type":"user","message":{"role":"user","content":"<local-command-stdout>Compacted</local-command-stdout>"}}' \
+  '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"an answer"}]}}' \
+  '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"второй вопрос<system-reminder>injected</system-reminder>"}]}}' > "$T/tr.jsonl"
+before=$(grep -c '^## ' "$J/par.md")
+out=$(printf '{"session_id":"sess-one","trigger":"auto","transcript_path":"%s"}' "$T/tr.jsonl" | bash "$REPO/hooks/pre-compact.sh")
+has "pre-compact: the summary of a bound session names its task" "$out" 'task "par"'
+ok "pre-compact: one record is written to the task" "$(( $(grep -c '^## ' "$J/par.md") - before ))" 1
+has "the record is marked as the hook's" "$(grep '^## ' "$J/par.md" | tail -n1)" " by:hook"
+rec=$(awk '/ by:hook$/ { on = 1 } on' "$J/par.md")
+has "it holds the trigger" "$rec" "(auto)"
+has "it holds the user turns" "$rec" "1. first ask"
+has "a turn in a text block, in any language" "$rec" "2. второй вопрос"
+hasnt "without what the harness added" "$rec" "injected"
+hasnt "without tool output" "$rec" "tool output"
+hasnt "without meta turns" "$rec" "a caveat"
+hasnt "without command output" "$rec" "Compacted"
+has "task show gives the hook's record apart" "$(m task show par)" "written by the hook, not by the agent"
+echo "the agent's own" | m task log par note
+has "and it does not push out the agent's notes" "$(TASK_SHOW_NOTES=1 m task show par)" "the agent's own"
+printf '{"type":"user","message":{"role":"user","content":"my token is %s"}}\n' "$FAKE" > "$T/tr2.jsonl"
+printf '{"session_id":"sess-one","trigger":"manual","transcript_path":"%s"}' "$T/tr2.jsonl" | bash "$REPO/hooks/pre-compact.sh" >/dev/null
+hasnt "a secret in a user turn stays out of the journal" "$(cat "$J/par.md")" "$FAKE"
+has "and the record says the turns are left out" "$(tail -n 5 "$J/par.md")" "left out"
+printf '{"session_id":"sess-one","transcript_path":"%s"}' "$T/tr.jsonl" | TASK_COMPACT_TURNS=0 bash "$REPO/hooks/pre-compact.sh" >/dev/null
+hasnt "TASK_COMPACT_TURNS=0 copies no turns" "$(tail -n 4 "$J/par.md")" "first ask"
 has "a long next gets a hint" "$(head -c 400 /dev/zero | tr '\0' x | m task log par next)" "only the step ahead"
 has "another directory: the bound task is found" "$(cd "$T" && echo "from outside" | m task log par note 2>&1; grep -c 'from outside' "$J/par.md")" "1"
 CLAUDE_CODE_SESSION_ID=sess-two m task resume ship >/dev/null
 out=$(cd "$R" && echo '{"hook_event_name":"SessionStart","source":"compact","session_id":"sess-two"}' | CLAUDE_CODE_SESSION_ID= m context)
 has "bound session gets its task" "$out" "This session works on"
 has "bound session gets next" "$out" "Next: tag it"
+case "$out" in *"This session works on"*"Active tasks"*) r=y ;; *) r=n ;; esac; ok "after a compaction the task comes before the list" $r y
+out=$(cd "$R" && echo '{"hook_event_name":"SessionStart","source":"startup","session_id":"sess-two"}' | CLAUDE_CODE_SESSION_ID= m context)
+case "$out" in *"Active tasks"*"This session works on"*) r=y ;; *) r=n ;; esac; ok "at a start the list comes first" $r y
+out=$(cd "$R" && echo '{"hook_event_name":"SessionStart","source":"compact","session_id":"sess-fresh"}' | CLAUDE_CODE_SESSION_ID= m context)
+has "compacted with no task: told after the compaction, when it has a turn" "$out" "HAS WRITTEN TO NO TASK"
 out=$(echo '{"hook_event_name":"SessionStart","session_id":"sess-new"}' | CLAUDE_CODE_SESSION_ID= m context)
 hasnt "new session has no task bound" "$out" "This session works on"
 has "new session sees the list" "$out" "ship [active]"
@@ -138,7 +174,7 @@ out=$(echo '{"hook_event_name":"SessionStart","session_id":"sess-new"}' | m cont
 ok "hook output is valid json" "$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["hookEventName"])')" SessionStart
 OUT=$(echo '{"hook_event_name":"SessionStart","session_id":"sess-two"}' | CLAUDE_CODE_SESSION_ID= bash "$REPO/hooks/session-start.sh")
 has "session-start hook passes the session on" "$OUT" "This session works on"
-has "pre-compact hook knows the format" "$(bash "$REPO/hooks/pre-compact.sh")" "task log"
+has "pre-compact hook knows the format" "$(bash "$REPO/hooks/pre-compact.sh" </dev/null)" "task open"
 
 # --- stale ---
 printf '%s\n' "$(sed -E 's/^## [0-9-]+T/## 2020-01-01T/' "$J/par.md")" > "$J/par.md"
@@ -212,6 +248,11 @@ hasnt "and not as active" "$(m state)" "ship [active]"
 out=$(m task show ship); has "closed task can be read" "$out" "Result: Shipped v1"; has "closed status" "$out" "[done]"
 echo again | m task open ship >/dev/null; echo done2 | m task close ship >/dev/null
 ok "a reused name keeps the older journal" "$(find "$J/archive" -name 'ship*.md' | wc -l | tr -d ' ')" 2
+git -C "$R" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
+echo g | CLAUDE_CODE_SESSION_ID=sess-git m task open gitpos >/dev/null
+printf '{"session_id":"sess-git","trigger":"manual"}' | bash "$REPO/hooks/pre-compact.sh" >/dev/null
+has "the hook's record holds the position in git" "$(cat "$J/gitpos.md")" "Git: branch"
+
 echo g | m task open longres >/dev/null
 printf '%0200d\n' 0 | m task close longres >/dev/null 2>&1; ok "close refuses a long first line" $? 2
 ok "and the task stays open" "$(test -e "$J/longres.md"; echo $?)" 0
@@ -273,5 +314,35 @@ has "core log: the record is the diff" "$(cat "$P"/CORE.log.*.md)" "+- another f
 sleep 1.1; grep -v 'Never restart' "$P/CORE.md" > "$P/c.tmp"; mv "$P/c.tmp" "$P/CORE.md"
 has "core log: a user line that is gone is reported" "$(tick)" "Never restart the queue by hand"
 ok "core log: reported once" "$(tick)" ""
+
+# --- a part of the context stays within what a harness gives the agent whole ---
+len() { python3 -c 'import json,sys; print(len(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"]))'; }
+part() { echo "{\"hook_event_name\":\"SessionStart\",\"source\":\"$2\",\"session_id\":\"sess-big\"}" | CLAUDE_CODE_SESSION_ID= m context --part "$1"; }
+echo g | CLAUDE_CODE_SESSION_ID=sess-big m task open big >/dev/null
+for i in 1 2 3; do python3 -c 'print("состояние задачи, строка\n" * 210)' | CLAUDE_CODE_SESSION_ID=sess-big m task log big checkpoint >/dev/null; done
+echo "the step ahead" | CLAUDE_CODE_SESSION_ID=sess-big m task log big next
+for i in $(seq 1 12); do echo g | m task open "filler-$i" >/dev/null; printf 'Result of filler %s, a sentence of some length to fill the list of closed tasks.\n' "$i" | m task close "filler-$i" >/dev/null; done
+cp "$P/CORE.md" "$T/core.bak"
+{ printf '# Brief\n'; python3 -c 'print("- правило проекта, которое нужно знать\n" * 120)'; printf '# Rest\n'; } > "$P/CORE.md"
+python3 -c 'print("кто я: строка профиля\n" * 900)' > "$(m path identity)"
+for src in startup compact resume; do
+  sz=$(part project $src | len); ok "project part within the limit ($src)" "$(( sz <= 9500 ))" 1
+done
+out=$(part project compact | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')
+has "a cut task keeps its next" "$out" "Next: the step ahead"
+has "a cut names where the rest is" "$out" "memory-3layer task show big"
+has "a cut brief says so" "$out" "BRIEF CUT"
+has "the rules stay" "$out" "Journals are written only through these commands"
+hasnt "the project part has no profile" "$out" "кто я"
+sz=$(part identity startup | len); ok "identity part within the limit" "$(( sz <= 9500 ))" 1
+has "a cut profile says so" "$(part identity startup)" "PROFILE CUT"
+sz=$(m context </dev/null | wc -c); ok "without --part nothing is cut" "$(( sz > 20000 ))" 1
+has "without --part the profile is in" "$(m context </dev/null)" "кто я"
+printf 'who i am\n' > "$(m path identity)"; cp "$T/core.bak" "$P/CORE.md"
+has "identity part gives the profile" "$(part identity startup)" "who i am"
+ok "identity part is valid json" "$(part identity startup | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["hookEventName"])')" SessionStart
+rm "$(m path identity)"; ok "no profile: the identity part says nothing" "$(part identity startup)" ""
+printf 'who i am\n' > "$(m path identity)"
+echo done | CLAUDE_CODE_SESSION_ID=sess-big m task close big >/dev/null
 
 echo; if [[ $fail -eq 0 ]]; then echo "all $n passed"; else echo "FAILED"; exit 1; fi

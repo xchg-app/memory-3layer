@@ -229,9 +229,13 @@ ok "moved data: collection replaced" "$(grep -c 'collection remove' "$T/qmd.log"
 ok "debounce skips a fresh index" "$(wc -c < "$T/qmd.log" | tr -d ' ')" 0
 out=$(cd "$R" && echo '{"hook_event_name":"SessionStart"}' | bash "$REPO/hooks/session-start.sh")
 ok "session hook answers in JSON" "$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["hookEventName"])')" SessionStart
-out=$(cd "$R" && bash "$REPO/hooks/pre-compact.sh")
-case "$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["systemMessage"])')" in *"$P/SESSION.md"*) r=y ;; *) r=n ;; esac
+out=$(cd "$R" && bash "$REPO/hooks/pre-compact.sh" </dev/null)
+case "$out" in *"$P/SESSION.md"*) r=y ;; *) r=n ;; esac
 ok "pre-compact names the session" $r y
+# The output goes to the summarizer as text: JSON would reach it as JSON.
+case "$out" in "{"*) r=y ;; *) r=n ;; esac; ok "pre-compact answers in plain text" $r n
+out=$(cd "$R" && echo '{"hook_event_name":"SessionStart"}' | m context --part project)
+case "$out" in *"1. "*IDENTITY.md*) r=y ;; *) r=n ;; esac; ok "project part leaves the profile to the identity part" $r n
 
 cat > "$T/fake/qmd" <<X
 #!/bin/sh

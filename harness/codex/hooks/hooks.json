@@ -1,5 +1,5 @@
 {
-  "description": "Loads memory at session start, blocks secrets in memory writes, flushes before compaction, syncs as memory changes.",
+  "description": "Loads memory at session start, blocks secrets in memory writes, logs a compaction to the session's task, syncs as memory changes.",
   "hooks": {
     "SessionStart": [
       { "hooks": [ { "type": "command", "command": "bash \"${PLUGIN_ROOT}/scripts/session-start.sh\"", "timeout": 60 } ] }

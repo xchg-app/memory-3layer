@@ -10,7 +10,7 @@ This repository is a fork of [openronin/memory-3layer](https://github.com/openro
 
 An agent loses its context on every compaction, new session and new machine. A harness's built-in memory stays with that harness on that machine. This tool keeps the memory in files you can read, diff and sync with git.
 
-The agent writes the memory, not the hooks: actions aren't recorded mechanically. Without being asked, it keeps a journal for each piece of work in flight and a file of what it has learned about the project, so work continues after a compaction, in a new session and on another machine. What you ask it to remember is marked as yours, and the agent doesn't change it without your permission.
+The agent writes the memory, not the hooks: actions aren't recorded mechanically. The one exception is a compaction, before which an agent gets no turn: the hook then logs the position in git and the last user turns to the session's task. Without being asked, it keeps a journal for each piece of work in flight and a file of what it has learned about the project, so work continues after a compaction, in a new session and on another machine. What you ask it to remember is marked as yours, and the agent doesn't change it without your permission.
 
 Knowledge about code is kept apart from the code. Notes written into a repository lag behind it, so what an agent learns about a project goes into that project's memory, where it is rewritten as it goes stale, and every record carries the code revision it was written at.
 
@@ -35,10 +35,10 @@ Hooks do the mechanical part:
 
 | Event | What happens |
 |---|---|
-| Session start | Pull from storages, give the agent `IDENTITY.md`, the brief of `CORE.md` and the list of tasks, warn if `CORE.md` is too large |
+| Session start | Pull from storages, give the agent `IDENTITY.md`, the brief of `CORE.md` and the list of tasks, warn if `CORE.md` is too large. In Claude Code the profile and the project come from two hooks, each kept under the 10,000 characters a hook's context is given whole |
 | Before a tool runs | Block a secret from being written to memory, allow writes to the memory directory |
 | End of a turn, after a tool call | Sync in the background if memory changed, or every 5 minutes; tell the session about tasks another machine brought |
-| Before compaction | Remind the agent to log where the work stands, push in the background; after it, the state of the session's task comes back |
+| Before compaction | Log the compaction to the session's task, tell the summarizer what to keep, push in the background; after it, the state of the session's task comes back first |
 | Session end | Push in the background |
 
 Secret values never enter memory. Memory holds `secret://<name>`, and the value stays in `~/.local/share/memory-3layer-secrets` on that machine, protected by file permissions, not encrypted. A storage can keep encrypted copies for your other machines: `memory-3layer secret sync on <address>`, see `docs/sync.md`.

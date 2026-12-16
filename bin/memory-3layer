@@ -19,6 +19,13 @@ CONFIG_FILE="${MEMORY_3LAYER_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/memory-3l
 
 L2_SOFT_BYTES=40000
 L2_HARD_BYTES=80000
+# Characters one part of the session context may take, 0 for any number. Claude Code gives
+# an agent only the first 2,000 characters of a hook's context that is over 10,000.
+CONTEXT_CHARS=${CONTEXT_CHARS:-9500}
+# What the pre-compaction hook copies into the task's journal: how many of the last user
+# turns, 0 for none, and how many characters of each.
+TASK_COMPACT_TURNS=${TASK_COMPACT_TURNS:-5}
+TASK_COMPACT_TURN_CHARS=${TASK_COMPACT_TURN_CHARS:-600}
 _env_home="${MEMORY_3LAYER_HOME:-}"
 # shellcheck disable=SC1090
 [[ -f "$CONFIG_FILE" ]] && source "$CONFIG_FILE" 2>/dev/null
@@ -229,6 +236,27 @@ scope_text() {
   printf '\nThis session reaches only this project'"'"'s memory and these projects or groups of projects: %s (MEMORY_3LAYER_SCOPE). Search and the client leave out the rest of the owner'"'"'s memory: do not read it by path either.\n' "$MEMORY_3LAYER_SCOPE"
 }
 
+chars() {
+  # Characters of $1, in REPLY, in any locale: its bytes without UTF-8 continuation bytes.
+  local LC_ALL=C s=$1
+  s=${s//[$'\x80'-$'\xbf']/}
+  REPLY=${#s}
+}
+
+fit() {
+  # fit <text> <room> <note>: the text when it has at most <room> characters, else its
+  # first whole lines that fit and the note.
+  local text=$1 room=$2 note=$3 line out="" n=0
+  chars "$text"; if (( REPLY <= room )); then printf '%s' "$text"; return 0; fi
+  chars "$note"; room=$((room - REPLY - 1))
+  while IFS= read -r line; do
+    chars "$line"; n=$((n + REPLY + 1))
+    (( n <= room )) || break
+    out+=$line$'\n'
+  done <<< "$text"
+  printf '%s%s' "$out" "$note"
+}
+
 json_escape() {
   local s=$1
   s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}
@@ -399,19 +427,8 @@ tasks() {
     bash "$SELF_DIR/memory-tasks.sh" "$@"
 }
 
-context_core() {
-  # A project on task journals: everything that matters is in the text itself, because
-  # a request to read a file can be skipped and injected context can't.
-  local pd=$1 id=$2 session=$3
-  cat <<TEXT
-MEMORY-3LAYER ACTIVE. Anything that must survive a new machine or a different agent goes here, not into this harness's own memory, if it has one.
-
-Project: $(project_key)
-TEXT
-  tasks ${session:+--session "$session"} context
-  identity_text
-  scope_text
-  [[ -f "$pd/project.md" ]] && printf '\nProject notes: %s. Read them before your first response.\n' "$pd/project.md"
+core_rules() {
+  local pd=$1
   cat <<TEXT
 
 Client: $SELF_DIR/memory-3layer. Rules: the protocol skill, or the repo entry (CLAUDE.md / AGENTS.md).
@@ -423,33 +440,72 @@ The text goes on stdin as a quoted heredoc. In echo "..." the shell runs \`...\`
   memory-3layer task log <name> note <<'EOF'
   <text>
   EOF
-Journals are written only through these commands. Keep next current as you work: note is what was done and learned, decision is a choice and why, next is only the step ahead (the index shows its start). A checkpoint is the state of the whole task, which then stands for the older records in task show: write it when told one is due, and when the task is handed over (the session is ending, a stage is done). Files a task needs beyond this session go in the directory task files prints. A task whose work is done is closed, after what must outlive it has moved into CORE.md. The first line of the result given to close is what later sessions see in the list of closed tasks: one sentence on what now exists or is known.
+Journals are written only through these commands. Keep next current as you work: a compaction comes without a warning, and what is not in the journal by then is left to the summary. note is what was done and learned, decision is a choice and why, next is only the step ahead (the index shows its start). A checkpoint is the state of the whole task, which then stands for the older records in task show: write it when told one is due, and when the task is handed over (the session is ending, a stage is done). Files a task needs beyond this session go in the directory task files prints. A task whose work is done is closed, after what must outlive it has moved into CORE.md. The first line of the result given to close is what later sessions see in the list of closed tasks: one sentence on what now exists or is known.
 $pd/CORE.md is yours to edit freely: live extracts worth keeping, with the most important in its # Brief block. A pitfall, a decision or a fact about the project goes there when you learn it, not when the task closes: a long task may never close. Never write a secret value into memory; write secret://<name>.
 TEXT
+}
+
+context_core() {
+  # A project on task journals: everything that matters is in the text itself, because
+  # a request to read a file can be skipped and injected context can't.
+  # $4 is the part asked for: with "project" the profile is left to the identity part,
+  # and the text is kept within CONTEXT_CHARS. $5 is how the session started.
+  local pd=$1 id=$2 session=$3 part=$4 source=$5 head tail="" room=0
+  head="MEMORY-3LAYER ACTIVE. Anything that must survive a new machine or a different agent goes here, not into this harness's own memory, if it has one.
+
+Project: $(project_key)"
+  [[ "$part" == project ]] || tail+=$(identity_text)$'\n'
+  tail+=$(scope_text)
+  [[ -f "$pd/project.md" ]] && tail+=$'\n'"Project notes: $pd/project.md. Read them before your first response."$'\n'
+  tail+=$'\n'$(core_rules "$pd")
   if compgen -G "$pd/imported/*/*.md" >/dev/null; then
-    printf '\nNotes imported from a harness are in %s/imported/. They are not reviewed: read them when relevant, verify them, and move what still holds into CORE.md.\n' "$pd"
+    tail+=$'\n\n'"Notes imported from a harness are in $pd/imported/. They are not reviewed: read them when relevant, verify them, and move what still holds into CORE.md."
   fi
-  sync_notes "$pd"
+  tail+=$(sync_notes "$pd")
+  if [[ "$part" == project && "$CONTEXT_CHARS" =~ ^[1-9][0-9]*$ ]]; then
+    chars "$head$tail"; room=$((CONTEXT_CHARS - REPLY - 2))
+    (( room >= 1500 )) || room=1500
+  fi
+  printf '%s\n' "$head"
+  CONTEXT_ROOM=$room CONTEXT_SOURCE=$source tasks ${session:+--session "$session"} context
+  printf '%s\n' "$tail"
+}
+
+context_identity() {
+  # The profile as a part of its own: a harness limits each hook's context separately,
+  # so the profile and the project don't take room from each other.
+  local text shown=${MEMORY_3LAYER_IDENTITY:-}
+  [[ "$shown" == /* && -f "$shown" ]] || shown=$(identity_file)
+  text=$(identity_text)
+  [[ "$text" =~ [^[:space:]] ]] || return 0
+  text="MEMORY-3LAYER, who the user is.$text"
+  if [[ "$CONTEXT_CHARS" =~ ^[1-9][0-9]*$ ]]; then
+    text=$(fit "$text" "$CONTEXT_CHARS" "PROFILE CUT to fit the session context: read $shown before your first response, and tell the user it is too long to be given whole.")
+  fi
+  printf '%s\n' "$text"
 }
 
 context_text() {
-  local pd id first session=${1:-}
+  # context_text <session> <part: all|project|identity> <source>
+  local pd id first session=${1:-} part=${2:-all} source=${3:-}
+  if [[ "$part" == identity ]]; then context_identity; return; fi
   pd=$(project_dir); id=$(identity_file); first=$id
   if [[ -n "${MEMORY_3LAYER_IDENTITY:-}" ]]; then
     first=$(identity_notice "$id")
     [[ "$MEMORY_3LAYER_IDENTITY" != /* || ! -f "$MEMORY_3LAYER_IDENTITY" ]] || first+=" Read that file."
   fi
   if [[ -f "$pd/CORE.md" || -d "$pd/_tasks" ]]; then
-    context_core "$pd" "$id" "$session"
+    context_core "$pd" "$id" "$session" "$part" "$source"
     return
   fi
+  # With the profile given as a part of its own, the list starts at SESSION.md.
+  first="- $first"$'\n'; [[ "$part" != project ]] || first=""
   cat <<TEXT
 MEMORY-3LAYER ACTIVE. Anything that must survive a new machine or a different agent goes here, not into this harness's own memory, if it has one.
 
 Before your first response, read if they exist:
-1. $first
-2. $pd/SESSION.md (working state, treat as authoritative)
-3. $pd/project.md
+$first- $pd/SESSION.md (working state, treat as authoritative)
+- $pd/project.md
 
 Client: $SELF_DIR/memory-3layer. Rules for where a fact belongs: the memory protocol, in CLAUDE.md or the protocol skill.
 
@@ -463,20 +519,121 @@ TEXT
   sync_notes "$pd"
 }
 
+last_turns() {
+  # last_turns <transcript>: the last user turns of a Claude Code transcript, numbered,
+  # oldest first. Nothing when the file, python3 or the format is not what is expected:
+  # the transcript's format belongs to the harness.
+  local f=$1
+  [[ -n "$f" && -f "$f" && "$TASK_COMPACT_TURNS" =~ ^[1-9][0-9]*$ ]] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 -I - "$f" "$TASK_COMPACT_TURNS" "$TASK_COMPACT_TURN_CHARS" 2>/dev/null <<'PY'
+import json, os, re, sys
+path, keep, cap = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+# What a harness puts into a user turn that the user did not type.
+NOT_TYPED = ('<local-command', '<command-name>', '<command-message>', '<task-notification>',
+             '<bash-input>', '<bash-stdout>', '<bash-stderr>', '[Request interrupted')
+with open(path, 'rb') as fh:
+    size = os.fstat(fh.fileno()).st_size
+    start = max(0, size - 16000000)   # a long session's transcript runs to hundreds of MB
+    fh.seek(start)
+    if start: fh.readline()
+    turns = []
+    for raw in fh:
+        if b'"user"' not in raw: continue
+        try: d = json.loads(raw.decode('utf-8', 'replace'))
+        except ValueError: continue
+        if d.get('type') != 'user' or d.get('isMeta') or d.get('isCompactSummary') or d.get('isSidechain'): continue
+        c = (d.get('message') or {}).get('content')
+        if isinstance(c, list):
+            c = '\n'.join(b.get('text', '') for b in c if isinstance(b, dict) and b.get('type') == 'text')
+        if not isinstance(c, str): continue
+        c = re.sub(r'<system-reminder>.*?</system-reminder>', '', c, flags=re.S).strip()
+        if not c or c.startswith(NOT_TYPED): continue
+        turns.append(c)
+for i, t in enumerate(turns[-keep:], 1):
+    if len(t) > cap: t = t[:cap].rstrip() + ' [...]'
+    print('%d. %s' % (i, t.replace('\n', '\n   ')))
+PY
+}
+
+cmd_precompact() {
+  # PreCompact hook. A compaction starts as soon as this returns: the agent gets no turn,
+  # and what is printed here goes to the summarizer as instructions for the summary. So
+  # a reminder to the agent reaches nobody. The hook does what can be done without it:
+  # it logs the compaction to the task this session works on, with the position in git
+  # and the last user turns, and tells the summarizer what to keep. The state of the
+  # task comes back with the session start that follows the compaction.
+  local input="" sid="" trigger="" tp="" pd k="" slug="" bf pos="" turns body open
+  [[ -t 0 ]] || IFS= read -r -d '' -t 1 input || true
+  [[ "$input" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && sid=${BASH_REMATCH[1]}
+  [[ "$input" =~ \"trigger\"[[:space:]]*:[[:space:]]*\"([a-z]+)\" ]] && trigger=${BASH_REMATCH[1]}
+  [[ "$input" =~ \"transcript_path\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && tp=${BASH_REMATCH[1]}
+  pd=$(project_dir)
+  if [[ ! -f "$pd/CORE.md" && ! -d "$pd/_tasks" ]]; then
+    printf 'Instructions for this summary, from memory-3layer. The working state of this project is kept in %s. In the summary keep, as they are: the goal, the last action and the next step, each decision with its reason, changes made outside the repository, open questions and blockers, and the last user requests. Say that this file is to be read first and then brought up to date from the summary.\n' "$pd/SESSION.md"
+    return 0
+  fi
+  bf="$STATE_DIR/bindings/$sid"
+  if [[ -n "$sid" && -f "$bf" ]]; then
+    IFS=$'\t' read -r k slug < "$bf"
+    [[ -n "$k" && -n "$slug" && -f "$HOME_DIR/projects/$k/_tasks/$slug.md" ]] || slug=""
+  fi
+  if [[ -z "$slug" ]]; then
+    open=$(ls "$pd/_tasks" 2>/dev/null | sed -n 's/\.md$//p' | paste -sd, - | sed 's/,/, /g')
+    printf 'Instructions for this summary, from memory-3layer. This session has written to no memory-3layer task, so after the compaction the summary is all that is left of its work. Keep in it, as pending work: what was done, each decision with its reason, every change made outside the repository (a server, an external service, an account), and the next step. Say that this is to be recorded once the session continues: memory-3layer task open <name>%s.\n' \
+      "${open:+, or memory-3layer task log <name> note for the open task it belongs to ($open)}"
+    return 0
+  fi
+  if pos=$(git rev-parse --short HEAD 2>/dev/null); then
+    pos="Git: branch $(git symbolic-ref -q --short HEAD 2>/dev/null || echo '(detached)'), HEAD $pos, $(git status --porcelain 2>/dev/null | wc -l | tr -d ' ') files not committed."
+  fi
+  turns=$(last_turns "$tp")
+  body="Compaction of the context (${trigger:-trigger unknown}). The agent gets no turn before one: this record is written by the hook."
+  [[ -z "$pos" ]] || body+=$'\n'"$pos"
+  # The journal belongs to the project the session is bound to, which a session that
+  # stepped into another directory is not in.
+  local -a as=(); [[ "$k" == "$(project_key 2>/dev/null)" ]] || as=(env "MEMORY_3LAYER_KEY=$k")
+  _compact_log() { printf '%s\n' "$1" | MEMORY_3LAYER_BY=hook ${as[@]+"${as[@]}"} bash "$SELF_DIR/memory-3layer" task --session "$sid" log "$slug" note >/dev/null 2>&1; }
+  # A record with a secret in it is refused whole, so the turns are then left out.
+  if [[ -z "$turns" ]] || ! _compact_log "$body"$'\n'"Last user turns, as typed:"$'\n'"$turns"; then
+    [[ -z "$turns" ]] || body+=$'\n'"The last user turns are left out: the record with them was refused, as one holding a secret is."
+    _compact_log "$body"
+  fi
+  printf 'Instructions for this summary, from memory-3layer. The work of this session is tracked in the memory-3layer task "%s". This compaction is already logged there with the last user turns, and the state of the task is given back to the session after the compaction, so do not say that a memory flush is owed or could not be done. Name the task "%s" in the summary. Keep, as they are: the next step, each decision with its reason, every change made outside the repository (a server, an external service, an account), and whatever was done or learned after the last memory-3layer task log command, marked as not yet in the journal.\n' "$slug" "$slug"
+}
+
 cmd_context() {
   # With --hook-format, or JSON naming a hook event on stdin, answer as a hook.
-  local format=text event=SessionStart input="" session=""
-  [[ "${1:-}" == --hook-format ]] && format=${2:-text}
+  # --part project|identity gives one part, kept within CONTEXT_CHARS: a harness that
+  # limits a hook's context runs one hook for each. Without it everything comes as one text.
+  local format=text event=SessionStart input="" session="" part=all source=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --hook-format) format=${2:-text}; shift ;;
+      --part) part=${2:-all}; shift ;;
+    esac
+    [[ $# -eq 0 ]] || shift
+  done
+  case "$part" in all|project|identity) ;; *) die "context --part takes project or identity" ;; esac
   if [[ ! -t 0 ]]; then
     IFS= read -r -d '' -t 1 input || true
     if [[ "$input" =~ \"hook_event_name\"[[:space:]]*:[[:space:]]*\"([A-Za-z]+)\" ]]; then
       event=${BASH_REMATCH[1]}; [[ "$format" == text ]] && format=hook
     fi
     [[ "$input" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && session=${BASH_REMATCH[1]}
+    [[ "$input" =~ \"source\"[[:space:]]*:[[:space:]]*\"([a-z]+)\" ]] && source=${BASH_REMATCH[1]}
   fi
-  local text; text=$(context_text "$session")
-  # The task index in this context is current, so what sync brought earlier is in it.
-  take_arrived >/dev/null
+  local text; text=$(context_text "$session" "$part" "$source")
+  if [[ "$part" == identity ]]; then
+    [[ -n "$text" ]] || return 0
+  else
+    # The task index in this context is current, so what sync brought earlier is in it.
+    take_arrived >/dev/null
+    # Notes about sync and storages are not counted in advance: a cut is still better made here.
+    if [[ "$part" == project && "$CONTEXT_CHARS" =~ ^[1-9][0-9]*$ ]]; then
+      text=$(fit "$text" "$CONTEXT_CHARS" "CONTEXT CUT to fit the session context: memory-3layer context --part project prints it whole. Run it now.")
+    fi
+  fi
   if [[ "$format" == hook ]]; then
     printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\n' "$event" "$(json_escape "$text")"
   else
@@ -1045,7 +1202,9 @@ memory-3layer — agent memory that belongs to no harness
 
   path [home|secrets|config|state|identity|project] where things live (default: project)
   key [dir]                                     the project's stable key
-  context [--hook-format hook|text]             what an agent must read at session start
+  context [--part project|identity] [--hook-format hook|text]
+                                                what an agent must read at session start; a part is kept within CONTEXT_CHARS
+  precompact                                    PreCompact hook: log the compaction to the session's task, instruct the summary
   sync [--pull] [--quiet] [--allow-deletes]     sync with the configured storages
   sync tick [seconds]                           sync in the background if memory changed; for hooks
   sync init <address> | status | check | route [key]
@@ -1091,6 +1250,7 @@ case "$cmd" in
   key) project_key "${1:-$PWD}"; echo ;;
   task|core|state) tasks "$cmd" "$@" ;;
   context) cmd_context "$@" ;;
+  precompact) cmd_precompact ;;
   sync)
     if [[ "${1:-}" == tick ]]; then
       MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" bash "$SELF_DIR/memory-sync.sh" "$@" </dev/null

@@ -35,4 +35,4 @@ A local install is updated by building again and running the same install comman
 4. **Skills.** `qwen skills list` shows the five plugin skills enabled.
 5. **Sync in hooks.** With storages set, `last-sync` moves during a session: the hooks reach the network and `~/.local/state`.
 
-Not yet exercised: the PreCompact reminder (`systemMessage`), task arrivals from another machine (`additionalContext` on PostToolUse), and the SessionEnd flush. The contracts are the Claude Code ones, which Qwen Code documents and parses; report anything that doesn't reach the agent.
+Not yet exercised: the PreCompact hook (whether its plain-text output reaches the summarizer, and whether the transcript is in a format the hook can take user turns from), whether a hook's context over 10,000 characters is cut as in Claude Code (the context here is one text, not two parts), task arrivals from another machine (`additionalContext` on PostToolUse), and the SessionEnd flush. The contracts are the Claude Code ones, which Qwen Code documents and parses; report anything that doesn't reach the agent.

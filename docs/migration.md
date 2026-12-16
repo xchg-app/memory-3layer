@@ -2,6 +2,12 @@
 
 Find your version with `claude plugin list`, or in `CHANGELOG.md` of your copy. Older versions have no plugin: if memory is in `~/.claude`, you are on 6.x or earlier.
 
+## 8.0.5 to 8.0.6
+
+Update the plugin and restart the session: session start now runs two hooks. With a manual install, run `./install.sh` and replace the `SessionStart` entry in `~/.claude/settings.json` with the one from `settings.snippet.json`; with the old entry the context still comes as one text, cut by Claude Code when it is over 10,000 characters.
+
+The pre-compaction hook now copies the last user turns into the journal of the session's task. If the journal goes to a hub other people read and that is not wanted, set `TASK_COMPACT_TURNS=0` in `~/.config/memory-3layer/config`.
+
 ## 8.0.0 to 8.0.1
 
 Update the plugin. On macOS 8.0.0 does not work: see `CHANGELOG.md`.

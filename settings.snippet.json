@@ -6,7 +6,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.claude/hooks/session-start.sh"
+            "command": "bash ~/.claude/hooks/session-start.sh --part project"
+          },
+          {
+            "type": "command",
+            "command": "bash ~/.claude/bin/memory-3layer context --part identity"
           }
         ]
       }

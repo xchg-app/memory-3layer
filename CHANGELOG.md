@@ -1,5 +1,17 @@
 # Changelog
 
+## v8.0.6 — 2026-12-16 — What reaches the agent at a session start and around a compaction
+
+A check of one machine's Claude Code transcripts, 125 compactions and 396 session starts, found that two things the design relied on mostly did not reach the agent.
+
+- Claude Code gives an agent a hook's context whole only up to 10,000 characters; of a longer one it gives the first 2,000 and the path of a file, and does not ask to read it. The session context was longer at 106 of 120 compactions, 87 of 110 resumes and 79 of 166 starts, so the brief of `CORE.md` and the state of the session's task were usually cut off. The context now has two parts, the profile and the project, each from a hook of its own and each within `CONTEXT_CHARS` (9500). What does not fit is cut at a line end, in order of need, and names the command that prints the rest.
+- After a compaction and at a resume the state of the session's task comes first in the context. A task's state that is too long loses older notes and decisions, then the end of its checkpoint, never `next`.
+- The pre-compaction hook printed a reminder to log the work. An agent gets no turn before a compaction and the hook's output goes to the summarizer, so the reminder became a line of the summary and no record. The hook now writes the record itself, to the task the session is bound to: the trigger, the position in git and the last five user turns as typed (`TASK_COMPACT_TURNS`, `0` for none). It is a `note` marked `by:hook`, shown apart from the agent's notes in `task show`. The summarizer gets plain instructions: name the task, keep the next step, the decisions, changes outside the repository.
+- A session compacted with no task is told so at the session start after the compaction, where it has a turn.
+- Protocol rule 11 no longer promises a warning before a compaction: the journal is kept current as the work goes.
+- Qwen Code and Codex keep one hook and an uncut context: whether they cut a long one is not known.
+- Manual install: replace the `SessionStart` entry in `settings.json` with the one from `settings.snippet.json`. See `docs/migration.md`.
+
 ## v8.0.5 — 2026-12-16 — File names outside ASCII, and a regression of 8.0.4
 
 - A file whose name has non-ASCII characters, such as a task's file with a Cyrillic name, was sent to a storage and never laid out on another machine: git prints such a path quoted and escaped, and the client read the list as plain paths. Paths are read unquoted now.

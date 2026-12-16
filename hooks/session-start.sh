@@ -20,4 +20,6 @@ exec </dev/null
 # session. What this machine has not sent yet goes out in the background.
 bash "$BIN" sync --pull --quiet >/dev/null 2>&1
 ( bash "$BIN" sync --quiet >/dev/null 2>&1 & )
-exec bash "$BIN" context <<< "$input"
+# A harness that limits each hook's context passes --part project here and runs
+# `memory-3layer context --part identity` as a hook of its own.
+exec bash "$BIN" context "$@" <<< "$input"

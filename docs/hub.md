@@ -84,7 +84,7 @@ A key of the form `local/<path>` belongs to one machine. The client does not sen
     type   = open | note | decision | next | blocker | checkpoint | close
     field  = name ":" value        ; no spaces in either
 
-The id is unique in the hub. Fields: `s` is the session, `r` the short hash of the project's `HEAD` when the record was written (`r:f8b92e4+` when the working tree had changes), `b` the branch. `r` and `b` are absent outside a git repository and in records written before this contract. A reader accepts a header without fields and ignores a field or a type it does not know. How task state follows from the records is in `docs/tasks.md`.
+The id is unique in the hub. Fields: `s` is the session, `r` the short hash of the project's `HEAD` when the record was written (`r:f8b92e4+` when the working tree had changes), `b` the branch. `r` and `b` are absent outside a git repository and in records written before this contract. `by:hook` marks a record the client's pre-compaction hook wrote, not the agent. A reader accepts a header without fields and ignores a field or a type it does not know. How task state follows from the records is in `docs/tasks.md`.
 
 The client only appends to a journal, with two exceptions: `task redact` rewrites the body of a record that held a secret, and a journal can be deleted whole. Closing a task moves the file to `_tasks/archive/`.
 

@@ -94,7 +94,30 @@ record_id() { printf '%s-%s' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(od -An -N2 -tx1
 append() {
   # append <file> <type> <body>
   local s=${SESSION:0:8}
-  printf '## %s %s s:%s%s\n%s\n\n' "$(record_id)" "$2" "${s:--}" "${MEMORY_3LAYER_REV:+ $MEMORY_3LAYER_REV}" "$3" >> "$1"
+  # by:hook marks a record the pre-compaction hook wrote, not the agent.
+  printf '## %s %s s:%s%s%s\n%s\n\n' "$(record_id)" "$2" "${s:--}" "${MEMORY_3LAYER_REV:+ $MEMORY_3LAYER_REV}" "${MEMORY_3LAYER_BY:+ by:$MEMORY_3LAYER_BY}" "$3" >> "$1"
+}
+
+chars() {
+  # Characters of $1, in REPLY, in any locale: its bytes without UTF-8 continuation bytes.
+  local LC_ALL=C s=$1
+  s=${s//[$'\x80'-$'\xbf']/}
+  REPLY=${#s}
+}
+
+fit() {
+  # fit <text> <room> <note>: the text when it has at most <room> characters, else its
+  # first whole lines that fit and the note. A harness cuts a context that is too long
+  # without saying so; a cut made here names where the rest is.
+  local text=$1 room=$2 note=$3 line out="" n=0
+  chars "$text"; if (( REPLY <= room )); then printf '%s' "$text"; return 0; fi
+  chars "$note"; room=$((room - REPLY - 1))
+  while IFS= read -r line; do
+    chars "$line"; n=$((n + REPLY + 1))
+    (( n <= room )) || break
+    out+=$line$'\n'
+  done <<< "$text"
+  printf '%s%s' "$out" "$note"
 }
 
 active_file() { printf '%s/%s.md' "$TASKS" "$1"; }
@@ -197,8 +220,8 @@ step_of() {
   printf '%s' "$t"
 }
 
-index() {
-  # The list a session starts with: one line per active task, then the closed ones.
+active() {
+  # One line per active task.
   local f
   if compgen -G "$TASKS/*.md" >/dev/null; then
     echo "Active tasks:"
@@ -206,6 +229,11 @@ index() {
   else
     echo "Active tasks: none"
   fi
+}
+
+index() {
+  # The list a session starts with: the active tasks, then the closed ones.
+  active
   closed
   others
 }
@@ -263,7 +291,13 @@ show() {
   IFS=$'\x1f' read -r status _ _ _ _ nt < <(summary "$f" | tr '\t' '\037')
   [[ "$status" == done || -z "$nt" ]] || days=$(age_days "$nt")
   printf 'Task %s [%s]\n' "$slug" "$status"
-  awk -v h="$HEADER" -v keep="$SHOW_NOTES" -v cap="$SHOW_NOTE_CHARS" -v keepd="$SHOW_DECISIONS" -v days="$days" -v limit="$NEXT_STALE_DAYS" '
+  awk -v h="$HEADER" -v keep="$SHOW_NOTES" -v cap="$SHOW_NOTE_CHARS" -v keepd="$SHOW_DECISIONS" -v days="$days" -v limit="$NEXT_STALE_DAYS" -v cpcap="${SHOW_CP_CHARS:-0}" -v slug="$slug" '
+    # The first whole lines of s within n characters.
+    function head(s, n,    a, k, i, out) {
+      k = split(s, a, "\n"); out = ""
+      for (i = 1; i <= k; i++) { if (length(out) + length(a[i]) + 1 > n) break; out = out (i > 1 ? "\n" : "") a[i] }
+      return out
+    }
     # A checkpoint under half of the state one is a report on the latest work: the state
     # one stays shown, with the latest such report after it.
     function settle() {
@@ -274,7 +308,10 @@ show() {
     $0 ~ h {
       t = $3; n++
       if (t == "next") nx = ""; else if (t == "blocker") bl = ""
-      if (t == "checkpoint") { settle(); cp = ""; cpd = substr($2, 1, 10); nd = 0; nn = 0 }
+      # A record of the pre-compaction hook is not one of the notes of the agent: the latest is
+      # shown apart, and a checkpoint written after it stands for it too.
+      if (t == "note" && $0 ~ / by:hook( |$)/) { t = "hooknote"; hn = ""; hnd = substr($2, 1, 10) }
+      if (t == "checkpoint") { settle(); cp = ""; cpd = substr($2, 1, 10); nd = 0; nn = 0; hn = ""; hnd = "" }
       if (t == "decision") { nd++; dec[nd] = "- " substr($2, 1, 10) ": " }
       if (t == "note") { nn++; note[nn] = "- " substr($2, 1, 10) ": " }
       if (t == "blocker") kind = t; else if (t == "next") kind = t
@@ -288,6 +325,7 @@ show() {
       else if (t == "blocker") bl = bl line
       else if (t == "decision") dec[nd] = dec[nd] line
       else if (t == "note") note[nn] = note[nn] line
+      else if (t == "hooknote") hn = hn line
       else if (t == "checkpoint") cp = cp line
       else if (t == "close") res = res line
     }
@@ -296,6 +334,7 @@ show() {
       settle(); sub(/\n+$/, "", st); sub(/\n+$/, "", late)
       since = cpd == "" ? "" : " since the checkpoint"
       if (goal != "") print "Goal: " goal
+      if (cpcap > 0 && length(st) > cpcap) st = head(st, cpcap) "\n(the checkpoint is cut here to fit the session context: memory-3layer task show " slug " gives it whole)"
       if (std != "") print "Checkpoint " std ":\n" st
       if (lated != "") print "Checkpoint " lated ", much smaller, so the one above is kept" (nlate > 1 ? " (" nlate - 1 " more like it are in --log)" : "") ":\n" late
       if (kind == "blocker" && bl != "") print "Blocker: " bl
@@ -312,6 +351,8 @@ show() {
           print (length(note[i]) > cap ? substr(note[i], 1, cap) "... (the whole note is in --log)" : note[i])
         }
       }
+      sub(/\n+$/, "", hn)
+      if (hnd != "") print "Before the compaction of " hnd " (written by the hook, not by the agent):\n" hn
       if (res != "") print "Result: " res
       print "(" n " records; --log shows them all, --brief one line)"
     }' "$f"
@@ -480,23 +521,87 @@ core_notes() {
   fi
 }
 
+task_state() {
+  # task_state <slug> <limit>: the state of the session's task in at most <limit>
+  # characters, 0 for no limit. Whole when it fits, then with fewer of the last records,
+  # then with the checkpoint cut: next and the blocker are never the part that goes.
+  local slug=$1 limit=$2 f t base
+  f=$(active_file "$slug")
+  t=$(show "$slug" "$f"); chars "$t"
+  if (( limit <= 0 || REPLY <= limit )); then printf '%s' "$t"; return 0; fi
+  local SHOW_NOTES=1 SHOW_DECISIONS=2 SHOW_NOTE_CHARS=400 SHOW_CP_CHARS=0
+  t=$(show "$slug" "$f"); chars "$t"
+  if (( REPLY > limit )); then
+    SHOW_CP_CHARS=1; t=$(show "$slug" "$f"); chars "$t"; base=$REPLY
+    if (( limit - base > 200 )); then SHOW_CP_CHARS=$((limit - base)); t=$(show "$slug" "$f"); fi
+  fi
+  fit "$t"$'\n'"(shortened to fit the session context: memory-3layer task show $slug gives the rest)" "$limit" "(cut here: memory-3layer task show $slug)"
+}
+
 cmd_context() {
   # What a session starts with for a project on this format.
-  local b s
-  index
+  # CONTEXT_ROOM is how many characters it may take, 0 for any number: a harness cuts a
+  # longer context to its first lines and does not ask the agent to read the rest. So
+  # what does not fit is cut here, in order of need, and each cut names a command.
+  # CONTEXT_SOURCE is how the session started. After a compaction, and when a session is
+  # resumed, the state of its task comes first: it is what the session was doing.
+  local room=${CONTEXT_ROOM:-0} src=${CONTEXT_SOURCE:-} s="" first=0 left
+  local act cl="" oth search b="" bb="" notes task="" th="" lost=""
+  [[ "$room" =~ ^[0-9]+$ ]] || room=0
+  s=$(bound_slug) || s=""
+  case "$src" in compact|resume) [[ -z "$s" ]] || first=1 ;; esac
+  act=$(active); oth=$(others); notes=$(core_notes)
   # Without this an agent answers from what it sees, and it sees a small part.
-  printf '\nThis is not all of memory: there is the rest of CORE.md, the journals of the closed tasks, the archives and other projects. Before you tell the user that something was not done or is not known, and before you work out again what may have been settled, search it: memory-3layer search [--here] <words>.\n'
+  search='This is not all of memory: there is the rest of CORE.md, the journals of the closed tasks, the archives and other projects. Before you tell the user that something was not done or is not known, and before you work out again what may have been settled, search it: memory-3layer search [--here] <words>.'
   b=$(brief)
-  if [[ -n "$b" ]]; then
-    printf '\nBrief from %s:\n%s\n' "$CORE" "$b"
-  elif [[ -f "$CORE" ]]; then
-    printf '\n%s has no # Brief block: read the file before your first response, and add one.\n' "$CORE"
+  if [[ -n "$b" ]]; then bb="Brief from $CORE:"$'\n'"$b"
+  elif [[ -f "$CORE" ]]; then bb="$CORE has no # Brief block: read the file before your first response, and add one."
   fi
-  core_notes
-  if s=$(bound_slug); then
-    printf '\nThis session works on:\n'
-    show "$s" "$(active_file "$s")"
+  if [[ -n "$s" ]]; then
+    th='This session works on:'
+    [[ "$src" != compact ]] || th="The context was just compacted. This session works on the task below. Its state is a record of past work: check it against the summary and the code before acting on it. What the summary holds and the journal does not, log now (memory-3layer task log $s note), and keep next current."
+  elif [[ "$src" == compact ]]; then
+    lost='THE CONTEXT WAS JUST COMPACTED, AND THIS SESSION HAS WRITTEN TO NO TASK: only the summary holds its work. If that work has steps ahead or changed anything outside the repository, record it now, from the summary: memory-3layer task open <name>, or task log to the open task it belongs to.'
   fi
+
+  if (( room > 0 )); then
+    chars "$search$oth$notes$th$lost"; left=$((room - REPLY - 60))
+    local na nb
+    chars "$act"; na=$REPLY; chars "$bb"; nb=$REPLY
+    if (( first )); then
+      # The task gets what the list and the brief leave, and at least six tenths.
+      local tl=$((left - na - nb)); (( tl >= left * 6 / 10 )) || tl=$((left * 6 / 10))
+      task=$(task_state "$s" "$tl"); chars "$task"; left=$((left - REPLY))
+    fi
+    act=$(fit "$act" "$((left > 0 ? left : 0))" "  (more than fit here: memory-3layer state)"); chars "$act"; left=$((left - REPLY))
+    if [[ -n "$b" ]]; then
+      bb=$(fit "$bb" "$((left > 0 ? left : 0))" "BRIEF CUT to fit the session context: memory-3layer core brief prints it whole. Run it before work that depends on the rules of this project.")
+    fi
+    chars "$bb"; left=$((left - REPLY))
+    if [[ -n "$s" ]] && (( ! first )); then
+      task=$(task_state "$s" "$((left > 300 ? left : 300))"); chars "$task"; left=$((left - REPLY))
+    fi
+    # The closed tasks get what is left. CLOSED_BYTES is in bytes, never fewer than characters.
+    if (( left > 400 )); then
+      local CLOSED_BYTES=$(( left - 200 < CLOSED_BYTES ? left - 200 : CLOSED_BYTES ))
+      cl=$(closed)
+    elif compgen -G "$ARCHIVE/*/*.md" >/dev/null; then
+      cl='Closed tasks: not listed here for lack of room, memory-3layer state lists them.'
+    fi
+  else
+    cl=$(closed)
+    [[ -z "$s" ]] || task=$(task_state "$s" 0)
+  fi
+
+  [[ -z "$lost" ]] || printf '\n%s\n\n' "$lost"
+  (( ! first )) || printf '\n%s\n%s\n\n' "$th" "$task"
+  printf '%s\n' "$act"
+  [[ -z "$cl" ]] || printf '%s\n' "$cl"
+  [[ -z "$oth" ]] || printf '%s\n' "$oth"
+  printf '\n%s\n' "$search"
+  [[ -z "$bb" ]] || printf '\n%s\n' "$bb"
+  [[ -z "$notes" ]] || printf '%s\n' "$notes"
+  if [[ -n "$s" ]] && (( ! first )); then printf '\n%s\n%s\n' "$th" "$task"; fi
 }
 
 cmd_core() {

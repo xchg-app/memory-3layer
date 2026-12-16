@@ -95,6 +95,9 @@ The session-start hook refreshes the text index at most every 6 hours. Vectors a
 | `CORE_SOFT_BYTES` | 40000 | suggest moving parts of `CORE.md` to the archive |
 | `CORE_HARD_BYTES` | 80000 | ask to do it before other work |
 | `TASK_CHECKPOINT_BYTES` | 40000 | records logged in a task before a checkpoint is asked for |
+| `CONTEXT_CHARS` | 9500 | characters one part of the session context may take; 0 for no limit |
+| `TASK_COMPACT_TURNS` | 5 | last user turns the pre-compaction hook copies into the task's journal; 0 for none |
+| `TASK_COMPACT_TURN_CHARS` | 600 | characters of each such turn |
 | `MEMORY_3LAYER_STDIN_WAIT` | 10 | seconds `task open`, `log` and `close` wait for text on stdin |
 
 For projects still on `SESSION.md`:
