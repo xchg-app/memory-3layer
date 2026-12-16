@@ -27,7 +27,7 @@ A hub is optional. Without one, memory is a plain directory on the machine, as i
 
 This directory holds only the user's own memory and has no namespaces. The `@<login>/` level exists only in a hub: sync maps `projects/<key>/<file>` to `projects/<key>/@<login>/<file>` in the hub's clone, and back. The clone stays transport, kept apart from the data directory. Other members' memory is read from the clone and is never copied into the data directory.
 
-The client sends a hub only what the layout below names. The rest stays on the machine: `routing.conf`, `superseded/` (the losing copy of a conflict, files from before a format change), `imported/` (what was copied from a harness's own memory), and `SESSION.md` with its archives. A project still on `SESSION.md` is moved to `CORE.md` before it is kept in a hub. The client removes from its own namespace such files that an earlier version sent.
+The client sends a hub only what the layout below names. The rest stays on the machine: `routing.conf`, `superseded/` (the losing copy of a conflict, files from before a format change), `imported/` (what was copied from a harness's own memory), and `SESSION.md`. A project still on `SESSION.md` is moved to `CORE.md` before it is kept in a hub, and until then the client says, at session start and in `sync status`, that nothing of it is there. The client removes from its own namespace such files that an earlier version sent.
 
 So connecting a hub, or leaving one, moves no local file.
 
@@ -51,6 +51,7 @@ A key of the form `local/<path>` belongs to one machine. The client does not sen
       CORE.md                             knowledge about the project, current state
       CORE.log.YYYY-MM.md                 its changes with the code revision
       CORE.archive.YYYY-MM.md             parts moved out of CORE.md
+      SESSION.archive*.md                 archives of the older format, kept by a project moved to CORE.md
       _tasks/<slug>.md                    open task journals
       _tasks/<slug>.files/                files a task needs beyond a session
       _tasks/archive/YYYY-MM/<slug>.md    closed journals, with their .files/
@@ -139,7 +140,7 @@ Handing a task to another member is not in contract 1.
 `memory-3layer search` answers in two parts, shown apart because their rankings don't compare: the user's own memory first, then what other members wrote.
 
 - **A hub's search is the first provider** for what that hub holds. It answers for both parts: the user's own results are shown with paths in the data directory, which has the freshest copy, other members' with paths in the clone.
-- **What the hub's index does not have yet** is searched on the machine as plain text: files of the hub's projects that differ from their copy at the `indexed` commit, or were never sent (`SESSION` archives). Blob ids are compared, so a file that only came in with a pull is not counted.
+- **What the hub's index does not have yet** is searched on the machine as plain text: files of the hub's projects that differ from their copy at the `indexed` commit, were never sent, or are sent and not indexed (`SESSION` archives). Blob ids are compared, so a file that only came in with a pull is not counted.
 - **The rest of the user's own memory**, and all of it when a hub's search fails, goes to a chain of local providers: `SEARCH_PROVIDERS` in the client's config, `qmd plain` by default. The next one is used when a provider fails, never because it found nothing. A provider of the user's own is a name in that chain and a command in `SEARCH_CMD_<name>`: the query in its arguments, the directory in `MEMORY_3LAYER_SEARCH_DIR`, one result per line on stdout, `path:line<TAB>snippet`. Lines under what a hub's search answered for are dropped.
 - **Other members' memory in a hub without a search**, or when it fails, is searched as plain text in the clone.
 

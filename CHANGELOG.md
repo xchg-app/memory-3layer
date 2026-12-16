@@ -1,5 +1,16 @@
 # Changelog
 
+## v8.0.4 — 2026-12-16 — Memory that reaches no storage is named
+
+A check of one machine found six projects out of 35 whose memory went to no storage, with nothing said about it. Each way that happened is closed or reported now.
+
+- `rekey` and `pin` move the project's `[project <key>]` rule in `storage.conf` and `routing.conf` to the new key. Before, the rule stayed on the old key, and with `default = none` the memory under the new key was synced nowhere. When both keys have a rule, the old one is left and reported.
+- A storage that holds a project under its old key is recognised through `aliases.tsv`: the `SYNC ROUTE` note at session start and `sync status` name the project by its current key and say which old key the copy is under. `sync status` also names a rule written for an old key.
+- A project that has memory and no rule, where the general rule is `none`, is named at its session start and in `sync status`. `default = none` in the project's own section is a decision and ends the note.
+- A project still on `SESSION.md` whose storage is a memory hub is named the same way: a hub does not hold `SESSION.md`, so nothing of the project is there until `core init`.
+- `SESSION.archive*.md` files are sent to a memory hub. A project moved to `CORE.md` keeps them, and they existed on one machine only. The hub's search does not index them, so `search` still reads them on the machine. A client before 8.0.4 on another machine removes them from the hub at its sync; this client does not take that for a deletion and sends them again, so update every machine.
+- A `[project …]` section whose key cannot be a project key is reported and its rules ignored, as an unknown section already was. `sync status` names a rule for a key that has no memory on this machine.
+
 ## v8.0.3 — 2026-12-09 — A session limited to some projects
 
 - `MEMORY_3LAYER_SCOPE` in the environment of a session's process limits what that session reaches of the owner's memory: project keys and groups of them, comma-separated, such as `gitlab.example.com/team,github.com/owner/repo`. An entry matches by whole path components: `github.com/owner/repo` is that project and not `repo-2`, `gitlab.example.com/team` is every project under it. The session's own project, the one of its directory, is always in scope. Without the variable nothing changes.

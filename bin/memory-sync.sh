@@ -68,7 +68,12 @@ read_conf() {
     line=$(printf '%s' "$line" | sed -E 's/(^|[[:space:]])#.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//')
     [[ -n "$line" ]] || continue
     if [[ "$line" =~ ^\[project[[:space:]]+([^]]+)\]$ ]]; then
-      section=${BASH_REMATCH[1]}; storage=""; continue
+      section=${BASH_REMATCH[1]}; storage=""
+      # A key that can't be one would be a rule no project ever matches.
+      if ! good_key "$section"; then
+        printf 'memory-3layer: bad project key in %s, its rules are ignored: %s\n' "$file" "$line" >&2; section="?"
+      fi
+      continue
     fi
     if [[ "$line" =~ ^\[storage[[:space:]]+([^]]+)\]$ ]]; then
       # Access is per machine: key paths differ, and routing.conf travels.
@@ -110,6 +115,12 @@ read_conf() {
     esac
     [[ -n "${RULE[$section|$k]:-}" ]] || RULE[$section|$k]=$v
   done < "$file"
+}
+
+good_key() {
+  # The same test the client applies to a project key.
+  [[ "$1" =~ ^[A-Za-z0-9._/-]+$ && "$1" != _unassigned* && "$1" != /* && "$1" != */ ]] || return 1
+  case "/$1/" in */../*|*/./*|*//*) return 1 ;; esac
 }
 
 load_conf() {
@@ -176,6 +187,55 @@ path_key() {
   esac
 }
 
+declare -A ALIAS=()
+ALIAS_READ=""
+
+current_key() {
+  # current_key <key>: the key it was moved to with rekey, or itself.
+  local key=$1 old new i
+  if [[ -z "$ALIAS_READ" ]]; then
+    ALIAS_READ=1
+    if [[ -f "$DATA/aliases.tsv" ]]; then
+      while IFS=$'\t' read -r old new; do [[ -n "$old" && -n "$new" ]] && ALIAS[$old]=$new; done < "$DATA/aliases.tsv"
+    fi
+  fi
+  for i in 1 2 3 4 5; do
+    [[ -n "${ALIAS[$key]:-}" ]] || break
+    key=${ALIAS[$key]}
+  done
+  printf '%s' "$key"
+}
+
+stray() {
+  # stray <path in the data dir> <address>: true when this machine keeps that file in
+  # another storage, or in none. A project is judged by the key it has now: after a rekey
+  # the storage still names it by the old one, and a rule left on the old key would make
+  # the copy there look current. Sets STRAY_KEY, STRAY_OLD and STRAY_ROUTE.
+  local p=$1 k
+  STRAY_KEY=""; STRAY_OLD=""; STRAY_ROUTE=$(route_path "$p")
+  if [[ "$p" == projects/*/* ]]; then
+    k=$(path_key "$p"); STRAY_KEY=$(current_key "$k")
+    if [[ "$STRAY_KEY" != "$k" ]]; then
+      STRAY_OLD=$k; STRAY_ROUTE=$(route_path "projects/$STRAY_KEY/${p#projects/"$k"/}")
+    fi
+  fi
+  [[ "$STRAY_ROUTE" != "$2" ]]
+}
+
+memory_keys() {
+  # Keys of the projects that have memory on this machine.
+  [[ -d "$DATA/projects" ]] || return 0
+  find "$DATA/projects" -type f \( -name CORE.md -o -name SESSION.md -o -path '*/_tasks/*.md' \) ! -path '*/superseded/*' \
+    | sed -e "s#^$DATA/##" | while IFS= read -r p; do path_key "$p"; echo; done | grep -v '^_unassigned' | sort -u
+}
+
+unrouted() {
+  # unrouted <key>: its memory goes to no storage, and nobody said so for this project:
+  # the "none" comes from the general rules, as it does for every new project when the
+  # default is none. A [project] section that says none is a decision and is left alone.
+  [[ "$(route "$1" session)" == none && -z "${RULE[$1|default]:-}${RULE[$1|session]:-}${RULE[$1|project]:-}${RULE[$1|archive]:-}" ]]
+}
+
 # --- memory hubs --------------------------------------------------------------
 # In a hub a member's files sit under @<login>. The data directory has no such level:
 # it holds one person's memory, so the two differ only by this mapping.
@@ -183,12 +243,13 @@ path_key() {
 hub_local() {
   # hub_local <path in the data dir>: what a hub's layout does not name and so stays on
   # the machine: routing, losing copies of a conflict, what was imported from a harness,
-  # and the older SESSION.md format.
+  # and SESSION.md of the older format. Its archives are sent: a project moved to CORE.md
+  # keeps them, and they would otherwise exist on one machine only.
   [[ -n "$HUB_LOGIN" ]] || return 1
   case "$1" in
     routing.conf|projects/*/superseded/*|projects/*/imported/*|identity/*superseded/*) return 0 ;;
     projects/*/_tasks/*) return 1 ;;
-    projects/*/SESSION.md|projects/*/SESSION.*.md) return 0 ;;
+    projects/*/SESSION.md) return 0 ;;
   esac
   return 1
 }
@@ -677,17 +738,18 @@ write_seen() {
 
 write_elsewhere() {
   # Projects this storage holds that this machine routes elsewhere, one line each:
-  # key, this storage, the local route. On a new machine it is usually a missing
-  # [project] rule in storage.conf, and the session on that project is told.
-  local addr=$1 p k r
+  # key, this storage, the local route, and the old key when the storage has the project
+  # under one. On a new machine it is usually a missing [project] rule in storage.conf,
+  # after a rekey a rule left on the old key, and the session on that project is told.
+  local addr=$1 p
   local -A done_=()
   while IFS= read -r p; do
     p=$(from_clone "$p")
     [[ "$p" == projects/*/* ]] || continue
-    r=$(route_path "$p"); [[ "$r" == "$addr" ]] && continue
-    k=$(path_key "$p"); [[ -z "${done_[$k]:-}" ]] || continue
-    done_[$k]=1
-    printf '%s\t%s\t%s\n' "$k" "$addr" "$r"
+    stray "$p" "$addr" || continue
+    [[ -z "${done_[$STRAY_KEY]:-}" ]] || continue
+    done_[$STRAY_KEY]=1
+    printf '%s\t%s\t%s\t%s\n' "$STRAY_KEY" "$addr" "$STRAY_ROUTE" "$STRAY_OLD"
   done < <(git -C "$CLONE" ls-files) > "$CLONE.elsewhere"
 }
 
@@ -802,6 +864,8 @@ copy_in() {
     while IFS= read -r p; do
       [[ -n "$p" ]] && p=$(from_clone "$p")
       [[ -n "$p" && -z "${SKIPPED[$p]:-}" ]] || continue
+      # A client before 8.0.4 takes SESSION archives out of a hub on every sync.
+      [[ -n "$HUB_LOGIN" && "$p" == projects/*/SESSION.*.md ]] && continue
       [[ "$(route_path "$p")" == "$addr" ]] && rm -f "$DATA/$p"
     done < <(git -C "$CLONE" diff --name-only --diff-filter=D "$pre" HEAD)
   fi
@@ -1171,7 +1235,7 @@ cmd_check() {
 }
 
 cmd_status() {
-  local addr id clone st ts rest ahead moved p ADDR CLONE BRANCH
+  local addr id clone st ts rest ahead moved p k ADDR CLONE BRANCH
   load_conf
   mapfile -t stores < <(all_stores)
   [[ ${#stores[@]} -gt 0 ]] || { echo "No storage configured."; return 0; }
@@ -1181,7 +1245,7 @@ cmd_status() {
     if [[ -f "$clone.state" ]]; then
       IFS=$'\t' read -r st ts _ rest < "$clone.state"
     fi
-    ahead=0; moved=0
+    ahead=0; moved=0; HUB_LOGIN=""
     if [[ -d "$clone/.git" ]]; then
       ahead=$(git -C "$clone" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)
       ADDR=$addr; CLONE=$clone; BRANCH=$(git -C "$clone" symbolic-ref --short HEAD 2>/dev/null || echo main)
@@ -1190,7 +1254,7 @@ cmd_status() {
         p=$(from_clone "$p")
         # Only memory counts: a storage can hold its own README and the like.
         case "$p" in identity/*|projects/*|routing.conf) ;; *) continue ;; esac
-        [[ "$(route_path "$p")" == "$addr" ]] || moved=$((moved + 1))
+        ! stray "$p" "$addr" || moved=$((moved + 1))
       done < <(git -C "$clone" ls-files)
     fi
     printf '%s\n  state: %s%s%s\n  files here: %s, commits not pushed: %s\n' "$addr" "$st" "${rest:+ ($rest)}" \
@@ -1198,10 +1262,54 @@ cmd_status() {
     if [[ $moved -gt 0 ]]; then
       printf '  %d files here are routed elsewhere by this machine. On a new machine that usually means a missing [project] rule in %s; after a deliberate move they stay here and in history until removed by hand.\n' "$moved" "$LOCAL_CONF"
       if [[ -s "$clone.elsewhere" ]]; then
-        awk -F'\t' '{ printf "    %s -> %s\n", $1, $3 }' "$clone.elsewhere"
+        awk -F'\t' '{ printf "    %s -> %s%s\n", $1, $3, ($4 == "" ? "" : " (here under its old key " $4 ")") }' "$clone.elsewhere"
       fi
     fi
+    if [[ -n "$HUB_LOGIN" ]]; then
+      while IFS= read -r k; do
+        [[ -f "$DATA/projects/$k/SESSION.md" && ! -f "$DATA/projects/$k/CORE.md" && "$(route "$k" session)" == "$addr" ]] || continue
+        printf '  %s is on SESSION.md, which a hub does not hold: nothing of it is here. In that project: memory-3layer core init\n' "$k"
+      done < <(memory_keys)
+    fi
   done
+  status_notes
+}
+
+status_notes() {
+  # What no storage's own lines can show: memory that goes nowhere, and rules for nothing.
+  local k id n
+  [[ -n "${MEMORY_3LAYER_SCOPE:-}" ]] && return 0
+  while IFS= read -r k; do
+    unrouted "$k" && printf 'not synced: %s has memory and no rule, so it goes to no storage. Add [project %s] with default = <address> to %s, or default = none there to keep it on this machine.\n' "$k" "$k" "$LOCAL_CONF"
+  done < <(memory_keys)
+  for id in "${!RULE[@]}"; do
+    k=${id%|*}; [[ -n "$k" ]] || continue
+    n=$(current_key "$k")
+    if [[ "$n" != "$k" ]]; then
+      printf 'note: [project %s] is a rule for an old key: the project is %s now, and the rule does not apply to it\n' "$k" "$n"
+    elif [[ ! -d "$DATA/projects/$k" ]]; then
+      printf 'note: [project %s] has a rule and no memory on this machine: check the key if that is not expected\n' "$k"
+    fi
+  done | sort -u
+  return 0
+}
+
+cmd_notes() {
+  # notes <key>: what a session on that project is told about where its memory goes.
+  local key=${1:-} ADDR CLONE BRANCH
+  [[ -n "$key" ]] || return 0
+  load_conf 2>/dev/null
+  [[ -n "$(all_stores)" ]] || return 0
+  if unrouted "$key"; then
+    compgen -G "$DATA/projects/$key/*" >/dev/null && printf 'unrouted\n'
+    return 0
+  fi
+  [[ -f "$DATA/projects/$key/SESSION.md" && ! -f "$DATA/projects/$key/CORE.md" ]] || return 0
+  ADDR=$(route "$key" session); [[ "$ADDR" != none ]] || return 0
+  CLONE="$STORES/$(store_id "$ADDR")"; [[ -d "$CLONE/.git" ]] || return 0
+  BRANCH=$(git -C "$CLONE" symbolic-ref --short HEAD 2>/dev/null || echo main)
+  hub_mode 2>/dev/null && [[ -n "$HUB_LOGIN" ]] && printf 'session\t%s\n' "$ADDR"
+  return 0
 }
 
 sub=${1:-}
@@ -1211,6 +1319,7 @@ case "$sub" in
   route) shift; cmd_route "$@" ;;
   check) cmd_check ;;
   members) shift; cmd_members "$@" ;;
+  notes) shift; cmd_notes "$@" ;;
   hubs) shift; cmd_hubs "$@" ;;
   scope) shift; cmd_scope "$@" ;;
   tick) shift; cmd_tick "$@" ;;

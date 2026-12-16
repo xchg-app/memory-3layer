@@ -471,7 +471,8 @@ mk m3 "$HK/CORE.md" "bob knows"
 mk m1 "$HK/superseded/old.md" "old"; mk m1 "$HK/imported/claude-code/MEMORY.md" "imp"; mk m1 "$HK/SESSION.archive.2026-09.md" "arc"
 r=$(on m1 sync); ok "hub: first member syncs" $? 0
 case "$r" in *"another machine"*) x=y ;; *) x=n ;; esac; ok "hub: a first sync does not report the machine's own tasks" $x n
-ok "hub: what the layout does not name stays on the machine" "$(git -C "$HB" ls-tree -r --name-only main | grep -cE 'superseded|imported|SESSION'):$(exists m1 "$HK/superseded/old.md")" "0:0"
+ok "hub: what the layout does not name stays on the machine" "$(git -C "$HB" ls-tree -r --name-only main | grep -cE 'superseded|imported'):$(exists m1 "$HK/superseded/old.md")" "0:0"
+ok "hub: a SESSION archive is sent" "$(git -C "$HB" show "main:$HK/@alice/SESSION.archive.2026-09.md")" arc
 HR="$T/hubrepo"; git init -q "$HR"; git -C "$HR" remote add origin git@github.com:o/hub.git
 case "$(cd "$HR" && on m1 state)" in *"shared hub"*) x=y ;; *) x=n ;; esac; ok "hub: one member is not a shared hub" $x n
 on m3 sync --quiet; ok "hub: second member syncs" $? 0
@@ -586,6 +587,42 @@ if command -v gpg >/dev/null; then
   ok "secrets: a deletion travels" "$(val s2 ".projects/$KS/api")" ""
   ok "secrets: the other secret stays" "$(val s2 mine)" user-value-2
 fi
+
+# --- memory that goes to no storage, and nothing said so (16.12) ---
+U=$(bare unrouted); KO=github.com/o/old; KN=github.com/o/new
+repo() { mkdir -p "$T/$1"; git -C "$T/$1" init -q; git -C "$T/$1" remote add origin "git@github.com:$2.git"; }
+ctx() { (cd "$T/$2" && HOME="$T/$1" bash "$BIN" context </dev/null); }
+mkdir -p "$(dirname "$(conf u)")"
+printf 'default = none\n[project %s]\ndefault = %s\n[project "o/broken]\ndefault = %s\n' "$KO" "$U" "$U" > "$(conf u)"
+mk u "projects/$KO/CORE.md" v1; mk u projects/github.com/o/lone/CORE.md x
+on u sync --quiet 2>/dev/null
+on u rekey "$KO" "$KN" >/dev/null
+ok "rekey: the storage rule follows the key" "$(grep -c "^\[project $KN\]" "$(conf u)"):$(grep -c "^\[project $KO\]" "$(conf u)")" "1:0"
+mk u "projects/$KN/CORE.md" v2; on u sync --quiet 2>/dev/null
+ok "rekey: memory under the new key is synced" "$(git -C "$U" show "main:projects/$KN/CORE.md")" v2
+r=$(on u sync status 2>&1)
+case "$r" in *"not synced: github.com/o/lone"*) x=y ;; *) x=n ;; esac; ok "status: names a project that goes to no storage" $x y
+case "$r" in *"not synced: $KN"*) x=y ;; *) x=n ;; esac; ok "status: not a project that has a rule" $x n
+case "$r" in *"bad project key"*broken*) x=y ;; *) x=n ;; esac; ok "status: a broken [project] section is reported" $x y
+repo ulone o/lone
+case "$(ctx u ulone)" in *"goes to no storage"*) x=y ;; *) x=n ;; esac; ok "no route: the session on that project is told" $x y
+printf '[project github.com/o/lone]\ndefault = none\n' >> "$(conf u)"
+case "$(ctx u ulone)$(on u sync status 2>&1)" in *"goes to no storage"*|*"not synced: github.com/o/lone"*) x=y ;; *) x=n ;; esac; ok "no route: none set for the project is a decision" $x n
+# The rule stayed on the old key, as it does on a machine that only received the alias.
+U2=$(bare oldkey); mkdir -p "$(dirname "$(conf u3)")" "$(dirname "$(conf u2)")"
+printf 'default = %s\n' "$U2" > "$(conf u3)"; mk u3 "projects/$KO/CORE.md" old; on u3 sync --quiet
+printf 'default = none\n[project %s]\ndefault = %s\n' "$KO" "$U2" > "$(conf u2)"
+mk u2 "projects/$KN/CORE.md" new; printf '%s\t%s\n' "$KO" "$KN" > "$(data u2)/aliases.tsv"
+on u2 sync --quiet
+repo unew o/new
+case "$(ctx u2 unew)" in *"SYNC ROUTE"*"under its old key $KO"*) x=y ;; *) x=n ;; esac; ok "old key: the session hears where its memory was left" $x y
+case "$(on u2 sync status 2>&1)" in *"[project $KO] is a rule for an old key"*) x=y ;; *) x=n ;; esac; ok "old key: status names the rule" $x y
+# A project on SESSION.md routed to a hub: the hub holds none of it.
+printf '\n[project github.com/o/sess]\ndefault = %s\n' "$HB" >> "$(conf m1)"
+mk m1 projects/github.com/o/sess/SESSION.md "$(session 2026-01-01T00:00:00Z s)"; on m1 sync --quiet
+case "$(on m1 sync status 2>&1)" in *"github.com/o/sess is on SESSION.md"*) x=y ;; *) x=n ;; esac; ok "hub: status says a project on SESSION.md is not there" $x y
+repo usess o/sess
+case "$(ctx m1 usess)" in *"SYNC: this project is on SESSION.md"*) x=y ;; *) x=n ;; esac; ok "hub: so does the session start" $x y
 
 echo; [[ $fail -eq 0 ]] && echo "all $n passed" || echo "FAILED"
 exit $fail

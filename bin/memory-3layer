@@ -268,13 +268,23 @@ sync_notes() {
     IFS=$'\t' read -r st _ addr rest < "$f"
     [[ "$st" == fail ]] && printf '\n\nSYNC: storage %s: %s, so this may not be the latest data from other machines. Tell the user; memory-3layer sync check explains the fix.' "$addr" "$rest"
   done
-  local key k here there
+  local key k here there was conf
+  conf="$(dirname "$CONFIG_FILE")/storage.conf"
   key=$(project_key 2>/dev/null) || key=""
   if [[ -n "$key" ]]; then
-    while IFS=$'\t' read -r k here there; do
+    while IFS=$'\t' read -r k here there was; do
       [[ "$k" == "$key" ]] || continue
-      printf '\n\nSYNC ROUTE: storage %s holds memory of this project, but this machine routes it to %s: what is there is not laid out here, and changes don'"'"'t reach it. Tell the user: usually storage.conf on this machine lacks a [project %s] rule (memory-3layer sync route %s). After a deliberate move, the old copy can be removed from that storage by hand.' "$here" "$there" "$key" "$key"
+      printf '\n\nSYNC ROUTE: storage %s holds memory of this project%s, but this machine routes it to %s: what is there is not laid out here, and changes don'"'"'t reach it. Tell the user: usually storage.conf on this machine lacks a [project %s] rule (memory-3layer sync route %s). After a deliberate move, the old copy can be removed from that storage by hand.' "$here" "${was:+ under its old key $was}" "$there" "$key" "$key"
     done < <(cat "$STATE_DIR"/stores/*.elsewhere 2>/dev/null)
+  fi
+  if [[ -n "$key" && -f "$conf" ]] && { (( BASH_VERSINFO[0] >= 4 )) || bash4 >/dev/null; }; then
+    while IFS=$'\t' read -r k here; do
+      case "$k" in
+        unrouted) printf '\n\nSYNC: the memory of this project goes to no storage: %s has no [project %s] rule, and the general rule is none. Tell the user: add that section with default = <address>, or with default = none to keep this project on this machine and end this note.' "$conf" "$key" ;;
+        session) printf '\n\nSYNC: this project is on SESSION.md, which the memory hub %s does not hold: nothing of it is there. Tell the user: memory-3layer core init moves the project to CORE.md, which is synced.' "$here" ;;
+      esac
+    done < <(MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" \
+               bash "$SELF_DIR/memory-sync.sh" notes "$key" 2>/dev/null </dev/null)
   fi
   if compgen -G "$pd/superseded/conflict-*/*" >/dev/null; then
     printf '\n\nSYNC CONFLICT: another version of a file from a different machine is in %s/superseded/conflict-*/. Compare it with the current file, merge what matters with the user, then delete it.' "$pd"
@@ -638,6 +648,28 @@ remember_alias() {
   alias_for "$1" >/dev/null || printf '%s\t%s\n' "$1" "$2" >> "$HOME_DIR/aliases.tsv"
 }
 
+move_rule() {
+  # move_rule <old key> <new key>: the project's storage rule follows it. A rule left on
+  # the old key would send the memory under the new one nowhere, without a word.
+  local old=$1 new=$2 f tmp
+  for f in "$(dirname "$CONFIG_FILE")/storage.conf" "$HOME_DIR/routing.conf"; do
+    [[ -f "$f" ]] || continue
+    # 0: moved, 3: the new key has a rule of its own, 4: nothing to move.
+    tmp="$f.$$.tmp"
+    awk -v o="$old" -v n="$new" '
+      { t = $0; sub(/(^|[ \t])#.*$/, "", t); gsub(/^[ \t]+|[ \t\r]+$/, "", t); k = "" }
+      t ~ /^\[project[ \t]+[^]]+\]$/ { k = t; sub(/^\[project[ \t]+/, "", k); sub(/\]$/, "", k) }
+      k == n { has = 1 }
+      k == o { was = 1; line[NR] = "[project " n "]" } { if (!(NR in line)) line[NR] = $0 }
+      END { if (!was) exit 4; if (has) exit 3; for (i = 1; i <= NR; i++) print line[i] }' "$f" > "$tmp"
+    case $? in
+      0) cat "$tmp" > "$f"; printf 'storage rule [project %s] is now [project %s] in %s\n' "$old" "$new" "$f" ;;
+      3) printf 'memory-3layer: %s has rules for both keys: [project %s] is left as it is and no longer applies\n' "$f" "$old" >&2 ;;
+    esac
+    rm -f "$tmp"
+  done
+}
+
 cmd_assign() {
   # assign <old folder> <key>: give an unattributed folder its project, and remember
   # that so a repeated migrate or import follows it.
@@ -666,6 +698,7 @@ cmd_rekey() {
     mkdir -p "$SECRETS_DIR/.projects/${new%/*}" && mv "$SECRETS_DIR/.projects/$old" "$SECRETS_DIR/.projects/$new"
   fi
   printf '%s -> %s: %s\n' "$old" "$new" "$res"
+  move_rule "$old" "$new"
 }
 
 cmd_pin() {
@@ -684,6 +717,7 @@ cmd_pin() {
   res="nothing to move"
   if [[ "$old" != "$key" && -d "$HOME_DIR/projects/$old" ]]; then
     res=$(move_tree "$HOME_DIR/projects/$old" "$HOME_DIR/projects/$key" "${old//\//_}")
+    move_rule "$old" "$key"
   fi
   printf 'pinned %s to %s: %s\n' "$root" "$key" "$res"
 }
@@ -912,7 +946,7 @@ hub_covers() {
   # hub_covers <address> <clone> <own login> <key or nothing> <indexed commit> <query>: add
   # what of the user's own memory this hub's search answered for to COVERED, and search as
   # plain text the files of it that its index does not have as they are here: changed
-  # since, or never sent, like SESSION archives.
+  # since, never sent, or sent and not indexed, like SESSION archives.
   local addr=$1 clone=$2 me=$3 key=$4 idx=$5 q=$6 k files fresh out
   local -a dirs=() list=()
   if [[ -n "$key" ]]; then dirs=("$HOME_DIR/projects/$key")
@@ -930,7 +964,7 @@ hub_covers() {
   [[ "$idx" == - ]] || git -C "$clone" cat-file -e "$idx^{commit}" 2>/dev/null || idx=HEAD
   fresh=$(paste <(printf '%s\n' "$files" | git hash-object --no-filters --stdin-paths) <(printf '%s\n' "$files") \
     | awk -F'\t' -v home="$HOME_DIR/" -v me="/@$me/" '
-        FILENAME != "-" { split($1, a, " "); p = $2; i = index(p, me); if (i) have[a[3] "\t" home substr(p, 1, i) substr(p, i + length(me))] = 1; next }
+        FILENAME != "-" { split($1, a, " "); p = $2; i = index(p, me); if (i && p !~ /\/SESSION\.[^\/]*$/) have[a[3] "\t" home substr(p, 1, i) substr(p, i + length(me))] = 1; next }
         !(($1 "\t" $2) in have) { print $2 }' <( [[ "$idx" == - ]] || git -C "$clone" ls-tree -r "$idx" ) -)
   [[ -n "$fresh" ]] || return 0
   mapfile -t list <<< "$fresh"

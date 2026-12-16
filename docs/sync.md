@@ -65,6 +65,8 @@ A new machine needs one address, the default storage. A rule that must not be vi
 
 `aliases.tsv` entries are stored with the project's own storage, for the same reason.
 
+With `default = none` a new project is synced nowhere until it has a section of its own. Its session start and `sync status` say so; `default = none` in the project's section keeps it on the machine without the note. `rekey` and `pin` move a project's section to the new key. `sync status` also reports a section whose key is broken, belongs to a project that was moved to another key, or has no memory on this machine.
+
 ## Access
 
 Sync runs plain git, so what already works for git works here: `~/.ssh/config`, an agent, credential helpers. For one storage, add a section to `storage.conf`:
