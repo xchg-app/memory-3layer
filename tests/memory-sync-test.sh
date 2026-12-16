@@ -617,6 +617,10 @@ on u2 sync --quiet
 repo unew o/new
 case "$(ctx u2 unew)" in *"SYNC ROUTE"*"under its old key $KO"*) x=y ;; *) x=n ;; esac; ok "old key: the session hears where its memory was left" $x y
 case "$(on u2 sync status 2>&1)" in *"[project $KO] is a rule for an old key"*) x=y ;; *) x=n ;; esac; ok "old key: status names the rule" $x y
+case "$(on u2 sync status 2>&1)" in *"left over: projects/$KO"*) x=y ;; *) x=n ;; esac; ok "old key: its folder is a leftover, not an unsynced project" $x y
+# git prints a non-ASCII file name quoted unless told not to.
+mk m1 "$HK/_tasks/t1.files/груз.txt" cargo; on m1 sync --quiet; on m2 sync --quiet
+ok "hub: a non-ASCII file name arrives" "$(rd m2 "$HK/_tasks/t1.files/груз.txt")" cargo
 # A project on SESSION.md routed to a hub: the hub holds none of it.
 printf '\n[project github.com/o/sess]\ndefault = %s\n' "$HB" >> "$(conf m1)"
 mk m1 projects/github.com/o/sess/SESSION.md "$(session 2026-01-01T00:00:00Z s)"; on m1 sync --quiet

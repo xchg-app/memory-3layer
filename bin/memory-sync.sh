@@ -23,6 +23,9 @@ if (( BASH_VERSINFO[0] < 4 )); then
 fi
 
 SELF_DIR=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+# git prints a path with non-ASCII bytes quoted and escaped unless told not to, and every
+# list of files here is read as plain paths.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=false
 DATA="${MEMORY_3LAYER_HOME:?}"
 STATE="${MEMORY_3LAYER_STATE:?}"
 CONFIG_DIR="${MEMORY_3LAYER_CONFIG_DIR:?}"
@@ -330,6 +333,8 @@ learn_routes() {
   while IFS= read -r d; do
     key=${d#projects/}; key=${key%%/@*}
     [[ -n "$key" && -z "${RULE[$key|default]:-}${RULE[$key|session]:-}" ]] || continue
+    # Not a project moved to another key: what the hub has under the old one is a leftover.
+    good_key "$key" && [[ "$(current_key "$key")" == "$key" ]] || continue
     mkdir -p "$CONFIG_DIR"
     printf '\n[project %s]\ndefault = %s\n' "$key" "$ADDR" >> "$LOCAL_CONF"
     RULE[$key|default]=$ADDR; learned=1
@@ -962,6 +967,7 @@ sync_store() {
   git -C "$CLONE" config core.autocrlf false
   git -C "$CLONE" config core.safecrlf false
   git -C "$CLONE" config core.eol lf
+  git -C "$CLONE" config core.quotePath false
 
   BRANCH=$(git -C "$CLONE" symbolic-ref --short HEAD 2>/dev/null || echo main)
   [[ -n "$BRANCH" ]] || BRANCH=main
@@ -1280,6 +1286,11 @@ status_notes() {
   local k id n
   [[ -n "${MEMORY_3LAYER_SCOPE:-}" ]] && return 0
   while IFS= read -r k; do
+    n=$(current_key "$k")
+    if [[ "$n" != "$k" ]]; then
+      printf 'left over: projects/%s is memory under an old key of %s, which sessions use now. Nothing reads or syncs it; compare and remove it by hand.\n' "$k" "$n"
+      continue
+    fi
     unrouted "$k" && printf 'not synced: %s has memory and no rule, so it goes to no storage. Add [project %s] with default = <address> to %s, or default = none there to keep it on this machine.\n' "$k" "$k" "$LOCAL_CONF"
   done < <(memory_keys)
   for id in "${!RULE[@]}"; do

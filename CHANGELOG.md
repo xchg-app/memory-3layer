@@ -1,5 +1,12 @@
 # Changelog
 
+## v8.0.5 — 2026-12-16 — File names outside ASCII, and a regression of 8.0.4
+
+- A file whose name has non-ASCII characters, such as a task's file with a Cyrillic name, was sent to a storage and never laid out on another machine: git prints such a path quoted and escaped, and the client read the list as plain paths. Paths are read unquoted now.
+- The same quoted path made the client write a `[project "projects/…]` section into `storage.conf` when it learned a hub's projects. 8.0.4 reported that section and ignored it, and so wrote it again at every sync. It is no longer written; remove the ones already there by hand.
+- A project that a hub holds under an old key, one moved with `rekey`, no longer gets a rule for that key written back into `storage.conf`.
+- `sync status` calls memory left on the machine under an old key a leftover of the project it became, not a project that is not synced.
+
 ## v8.0.4 — 2026-12-16 — Memory that reaches no storage is named
 
 A check of one machine found six projects out of 35 whose memory went to no storage, with nothing said about it. Each way that happened is closed or reported now.
