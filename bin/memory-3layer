@@ -424,7 +424,7 @@ tasks() {
   fi
   MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" \
     MEMORY_3LAYER_PROJECT="$(project_dir)" MEMORY_3LAYER_KEY="$(project_key)" MEMORY_3LAYER_REV="$rev" MEMORY_3LAYER_MEMBERS="$members" \
-    TASK_STALE_DAYS="${TASK_STALE_DAYS:-7}" CORE_BRIEF_BYTES="${CORE_BRIEF_BYTES:-5000}" \
+    TASK_STALE_DAYS="${TASK_STALE_DAYS:-7}" TASK_IDLE_DAYS="${TASK_IDLE_DAYS:-14}" TASK_IDLE_ASK_DAYS="${TASK_IDLE_ASK_DAYS:-7}" CORE_BRIEF_BYTES="${CORE_BRIEF_BYTES:-5000}" \
     CORE_SOFT_BYTES="${CORE_SOFT_BYTES:-40000}" CORE_HARD_BYTES="${CORE_HARD_BYTES:-80000}" \
     bash "$SELF_DIR/memory-tasks.sh" "$@"
 }
@@ -442,7 +442,7 @@ The text goes on stdin as a quoted heredoc. In echo "..." the shell runs \`...\`
   memory-3layer task log <name> note <<'EOF'
   <text>
   EOF
-Journals are written only through these commands. Keep next current as you work: a compaction comes without a warning, and what is not in the journal by then is left to the summary. note is what was done and learned, decision is a choice and why, next is only the step ahead (the index shows its start). A checkpoint is the state of the whole task, which then stands for the older records in task show: write it when told one is due, and when the task is handed over (the session is ending, a stage is done). Files a task needs beyond this session go in the directory task files prints. A task whose work is done is closed, after what must outlive it has moved into CORE.md. The first line of the result given to close is what later sessions see in the list of closed tasks: one sentence on what now exists or is known.
+Journals are written only through these commands. Keep next current as you work: a compaction comes without a warning, and what is not in the journal by then is left to the summary. note is what was done and learned, decision is a choice and why, next is only the step ahead (the index shows its start). A checkpoint is the state of the whole task, which then stands for the older records in task show: write it when told one is due, and when the task is handed over (the session is ending, a stage is done). Files a task needs beyond this session go in the directory task files prints. Before opening a task, look at the active ones: work that continues one is logged to it. Close a task in the session where its work ends, after what must outlive it has moved into CORE.md: one left open for later is rarely closed. A task whose goal has changed is closed with what was done, and a new one opened. The first line of the result given to close is what later sessions see in the list of closed tasks: one sentence on what now exists or is known.
 $pd/CORE.md is yours to edit freely: live extracts worth keeping, with the most important in its # Brief block. A pitfall, a decision or a fact about the project goes there when you learn it, not when the task closes: a long task may never close. Never write a secret value into memory; write secret://<name>.
 TEXT
 }

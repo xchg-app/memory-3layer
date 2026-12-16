@@ -1,5 +1,12 @@
 # Changelog
 
+## v8.0.10 — 2026-12-16 — Two bugs in how journals are written, and tasks nobody closes
+
+- A write that waited five seconds for a journal's lock went on without it, wrote beside the writer that held it, and then removed that writer's lock. It now waits thirty seconds and, without the lock, writes nothing and says so.
+- The guard refused a shell command that named a task's files directory without a trailing slash (`cd <task>.files && ...`, `cp x <task>.files`) as a write to the journal. The directory is the agent's, as its contents were.
+- Six weeks of journals showed that a task is closed in the session where its work ends or, mostly, never: of 42 open tasks 27 had no record for over a week. The rules now say to close a task in that session, to look at the active ones before opening another, and to close a task whose goal has changed. A session start names the active tasks with no record for 14 days and asks the agent to ask the user which are done, at most once in 7 days for a project (`TASK_IDLE_DAYS`, `TASK_IDLE_ASK_DAYS`; `0` turns it off). Nothing is closed by the client.
+- The list of active tasks is ordered by the last record, newest first: cut to fit the context, it used to lose tasks by the alphabet.
+
 ## v8.0.9 — 2026-12-16 — Less of it
 
 - `memory-3layer doctor` and `uninstall.sh`, added in 8.0.8, are removed: they are tools about the install, not memory. `/memory status` shows the summary of hook runs, as in 8.0.7.

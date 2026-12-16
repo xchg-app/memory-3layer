@@ -17,6 +17,10 @@ ARCHIVE="$TASKS/archive"
 CORE="$PD/CORE.md"
 STALE_DAYS="${TASK_STALE_DAYS:-7}"
 NEXT_STALE_DAYS="${TASK_NEXT_STALE_DAYS:-3}"
+# A session start names the active tasks with no record for this many days, at most once
+# in IDLE_ASK_DAYS for a project. 0 for never.
+IDLE_DAYS="${TASK_IDLE_DAYS:-14}"
+IDLE_ASK_DAYS="${TASK_IDLE_ASK_DAYS:-7}"
 SHOW_NOTES="${TASK_SHOW_NOTES:-2}"
 SHOW_NOTE_CHARS="${TASK_SHOW_NOTE_CHARS:-1500}"
 SHOW_DECISIONS="${TASK_SHOW_DECISIONS:-5}"
@@ -82,8 +86,14 @@ with_lock() {
   shift
   mkdir -p "$STATE/locks"
   [[ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]] && rmdir "$lock" 2>/dev/null
-  for i in {1..100}; do mkdir "$lock" 2>/dev/null && break; sleep 0.05; done
-  [[ -d "$lock" ]] || die "cannot lock the journal"
+  # Whether this writer took the lock, not whether a lock is there: one that gave up
+  # used to write beside the holder and then remove the holder's lock.
+  local got=0
+  for ((i = 0; i < ${TASK_LOCK_TRIES:-600}; i++)); do
+    if mkdir "$lock" 2>/dev/null; then got=1; break; fi
+    sleep 0.05
+  done
+  (( got )) || die "cannot lock the journal: another write to it is still running. Nothing was written: run the command again."
   "$@"; rc=$?
   rmdir "$lock" 2>/dev/null
   return $rc
@@ -225,7 +235,11 @@ active() {
   local f
   if compgen -G "$TASKS/*.md" >/dev/null; then
     echo "Active tasks:"
-    for f in "$TASKS"/*.md; do printf '  %s\n' "$(index_line "$f")"; done
+    # The task written to last comes first: a list cut to fit then loses those nobody works on.
+    # By the time of the last record, not of the file: a sync or a redaction rewrites the file.
+    for f in $(for f in "$TASKS"/*.md; do printf '%s\t%s\n' "$(grep '^## [0-9]' "$f" | tail -n1 | cut -c4-23)" "$f"; done | sort -r | cut -f2); do
+      printf '  %s\n' "$(index_line "$f")"
+    done
   else
     echo "Active tasks: none"
   fi
@@ -538,6 +552,27 @@ task_state() {
   fit "$t"$'\n'"(shortened to fit the session context: memory-3layer task show $slug gives the rest)" "$limit" "(cut here: memory-3layer task show $slug)"
 }
 
+idle_note() {
+  # idle_note <active list>: a task left open after its work ended is rarely closed later,
+  # and the list of them hides the ones in work. So a session start names those with no
+  # record for IDLE_DAYS, for the agent to ask the user about. Only the agent closes a task.
+  local list=$1 names="" n=0 line d stamp
+  [[ "$IDLE_DAYS" =~ ^[1-9][0-9]*$ && -n "${CONTEXT_SOURCE:-}" ]] || return 0
+  while IFS= read -r line; do
+    [[ "$line" =~ ^\ \ ([^ ]+)\ \[stale,\ ([0-9]+)d ]] || continue
+    d=${BASH_REMATCH[2]}; (( d >= IDLE_DAYS )) || continue
+    n=$((n + 1)); (( n > 5 )) || names+="${names:+, }${BASH_REMATCH[1]}"
+  done <<< "$list"
+  (( n > 0 )) || return 0
+  stamp="$STATE/idle-asked/$(printf '%s' "$KEY" | cksum | cut -d' ' -f1)"
+  if [[ -f "$stamp" && "$IDLE_ASK_DAYS" =~ ^[1-9][0-9]*$ ]]; then
+    [[ -n "$(find "$stamp" -mtime +"$((IDLE_ASK_DAYS - 1))" 2>/dev/null)" ]] || return 0
+  fi
+  mkdir -p "$STATE/idle-asked" 2>/dev/null && : > "$stamp" 2>/dev/null
+  (( n <= 5 )) || names+=" and $((n - 5)) more"
+  printf 'NO RECORD FOR %s DAYS OR MORE in %d of the active tasks: %s. Ask the user once in this session which of them are done, and close those with what was done: memory-3layer task close <name>. This is said at most once in %s days.' "$IDLE_DAYS" "$n" "$names" "$IDLE_ASK_DAYS"
+}
+
 cmd_context() {
   # What a session starts with for a project on this format.
   # CONTEXT_ROOM is how many characters it may take, 0 for any number: a harness cuts a
@@ -550,7 +585,8 @@ cmd_context() {
   [[ "$room" =~ ^[0-9]+$ ]] || room=0
   s=$(bound_slug) || s=""
   case "$src" in compact|resume) [[ -z "$s" ]] || first=1 ;; esac
-  act=$(active); oth=$(others); notes=$(core_notes)
+  local idle
+  act=$(active); oth=$(others); notes=$(core_notes); idle=$(idle_note "$act")
   # Without this an agent answers from what it sees, and it sees a small part.
   search='This is not all of memory: there is the rest of CORE.md, the journals of the closed tasks, the archives and other projects. Before you tell the user that something was not done or is not known, and before you work out again what may have been settled, search it: memory-3layer search [--here] <words>.'
   b=$(brief)
@@ -567,7 +603,7 @@ cmd_context() {
   fi
 
   if (( room > 0 )); then
-    chars "$search$oth$notes$th$lost"; left=$((room - REPLY - 100))
+    chars "$search$oth$notes$th$lost$idle"; left=$((room - REPLY - 100))
     local na nb
     chars "$act"; na=$REPLY; chars "$bb"; nb=$REPLY
     if (( first )); then
@@ -600,6 +636,7 @@ cmd_context() {
   [[ -z "$lost" ]] || printf '\n%s\n\n' "$lost"
   (( ! first )) || printf '\n%s\n%s\n\n' "$th" "$task"
   printf '%s\n' "$act"
+  [[ -z "$idle" ]] || printf '%s\n' "$idle"
   [[ -z "$cl" ]] || printf '%s\n' "$cl"
   [[ -z "$oth" ]] || printf '%s\n' "$oth"
   printf '\n%s\n' "$search"

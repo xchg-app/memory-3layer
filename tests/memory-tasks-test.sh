@@ -115,6 +115,13 @@ echo g | m task open par >/dev/null
 for i in $(seq 1 20); do (echo "n$i" | m task log par note) & done; wait
 ok "parallel writes all land" "$(grep -c ' note s:' "$J/par.md")" 20
 ok "parallel writes stay whole" "$(grep -cE '^n[0-9]+$' "$J/par.md")" 20
+LK="$HOME/.local/state/memory-3layer/locks/$(printf '%s' "$J/par.md" | cksum | cut -d' ' -f1)"; mkdir -p "$LK"
+before=$(wc -c < "$J/par.md")
+echo held | TASK_LOCK_TRIES=3 m task log par note >/dev/null 2>"$T/err"; ok "a journal locked by another writer: the write is refused" $? 2
+has "and says nothing was written" "$(cat "$T/err")" "Nothing was written"
+ok "nothing is written beside the holder" "$(wc -c < "$J/par.md")" "$before"
+ok "the holder's lock is left alone" "$(test -d "$LK"; echo $?)" 0
+rmdir "$LK"
 
 # --- binding and context ---
 tick() { printf '{"hook_event_name":"%s","session_id":"%s"}' "$1" "$2" | m sync tick 3600; }
@@ -195,6 +202,18 @@ has "pre-compact hook knows the format" "$(bash "$REPO/hooks/pre-compact.sh" </d
 # --- stale ---
 printf '%s\n' "$(sed -E 's/^## [0-9-]+T/## 2020-01-01T/' "$J/par.md")" > "$J/par.md"
 has "old task is stale" "$(m state)" "par [stale,"
+# --- tasks nobody works on ---
+ctx() { printf '{"hook_event_name":"SessionStart","source":"%s","session_id":"sess-idle"}' "$1" | CLAUDE_CODE_SESSION_ID= m context --hook-format text; }
+ok "the task written to last is listed first" "$(m state | sed -n '2p' | grep -c '^  par ')" 0
+hasnt "a context asked for by hand names no idle task" "$(m context </dev/null)" "NO RECORD FOR"
+out=$(ctx startup)
+has "a session start names a task with no record for two weeks" "$out" "NO RECORD FOR 14 DAYS OR MORE in 1 of the active tasks: par."
+has "and asks to close what is done" "$out" "task close <name>"
+hasnt "it is said once in a while, not at every start" "$(ctx startup)" "NO RECORD FOR"
+rm -r "$HOME/.local/state/memory-3layer/idle-asked"
+hasnt "TASK_IDLE_DAYS=0 turns it off" "$(TASK_IDLE_DAYS=0 ctx startup)" "NO RECORD FOR"
+hasnt "a task within the limit is not named" "$(TASK_IDLE_DAYS=9000 ctx startup)" "NO RECORD FOR"
+rm -rf "$HOME/.local/state/memory-3layer/idle-asked"
 # next older than the limit, with newer records after it
 old=$(grep -n ' next s:' "$J/ship.md" | tail -n1 | cut -d: -f1)
 printf '%s\n' "$(sed "${old}s/^## [0-9-]*T/## 2020-01-01T/" "$J/ship.md")" > "$J/ship.md"
@@ -308,6 +327,9 @@ ok "guard: mv" "$(jj Bash command "mv $J/red.md /tmp/x" | g)" 2
 ok "guard: tilde path" "$(jj Bash command "echo x > ~/.local/share/memory-3layer/projects/a/_tasks/b.md" | g)" 2
 ok "guard: a task's files dir is writable" "$(jj Write file_path "$J/red.files/x.sh" content x | g)" 0
 ok "guard: shell write into the files dir" "$(jj Bash command "echo x > $J/red.files/x.sh" | g)" 0
+ok "guard: a shell command in the files dir itself" "$(jj Bash command "cd $J/red.files && sed -i s/a/b/ x.sh" | g)" 0
+ok "guard: a copy into the files dir, named without a slash" "$(jj Bash command "cp /tmp/x.sh $J/red.files" | g)" 0
+ok "guard: the journal next to it is still closed" "$(jj Bash command "sed -i s/a/b/ $J/red.md" | g)" 2
 ok "guard: the client passes" "$(jj Bash command "echo x | memory-3layer task log red note" | g)" 0
 ok "guard: Edit of CORE.md is fine" "$(jj Edit file_path "$P/CORE.md" new_string x | g)" 0
 ok "guard: secret into CORE.md" "$(jj Edit file_path "$P/CORE.md" new_string "$FAKE" | g)" 2

@@ -263,7 +263,8 @@ is_memory_path() {
 is_journal_path() {
   # A task journal has one writer, the client, which owns its ids and times.
   case "$1" in
-    */_tasks/*.files/*) return 1 ;;
+    # The directory of a task's files is the agent's, and so is the directory itself.
+    */_tasks/*.files|*/_tasks/*.files/*) return 1 ;;
     "$MEMORY_HOME"/projects/*/_tasks/*|"~${MEMORY_HOME#"$HOME"}"/projects/*/_tasks/*) return 0 ;;
   esac
   # A file tool's path arrives resolved, and the data directory may sit behind a symlink.

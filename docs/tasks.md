@@ -118,6 +118,16 @@ Claude Code gives an agent a hook's context whole only up to 10,000 characters. 
 
 Size warnings on `CORE.md` fire at 40 KB and 80 KB. Only `# Brief` is injected, so the size costs nothing by itself; the limits keep the file one an agent still rewrites. They were 20 KB and 40 KB until `CORE.md` took in what `project.md` held.
 
+## Tasks nobody works on
+
+Six weeks of journals on one machine showed where tasks go wrong. Of 98 closed tasks 68 were closed on the day they were opened and 84 within a week; none lived a month. Of 42 open ones 27 had no record for over a week, 22 of them in one project. So a task is closed in the session where its work ends or, mostly, never; and the `stale` mark in the list closes nothing.
+
+Three things follow, none of them automatic: only the agent closes a task.
+
+- The rules say to close a task in the session where the work ends, to look at the active tasks before opening one, and to close a task whose goal has changed and open another.
+- The list of active tasks is ordered by the time of the last record, newest first, so a list cut to fit the context loses the tasks nobody works on, not the one in work.
+- A session start names the active tasks with no record for `TASK_IDLE_DAYS` (14) and asks the agent to ask the user once which are done. It is said at most once in `TASK_IDLE_ASK_DAYS` (7) for a project, and only by the hook: a context asked for by hand does not use the turn up.
+
 ## Compaction
 
 An agent gets no turn before a compaction: it starts as soon as the PreCompact hook returns, and what the hook prints goes to the summarizer as instructions for the summary. Until 8.0.6 the hook printed a reminder to log the work. Of 125 compactions on one machine, the agent saw it before none; in 95 the summarizer turned it into a line of the summary, "pre-compact flush, could not be done without tools".
