@@ -1,5 +1,13 @@
 # Changelog
 
+## v8.0.8 — 2026-12-16 — A record is framed, a fact says how it is known, and the install can be checked
+
+- The state of a task given to a session stands between `<task-record>` tags, under a line saying it is a record of past work and not a request. A journal quotes the user, and the pre-compaction hook copies the last user turns into it: unframed, a turn already answered read like a new one.
+- Protocol rule 7: a line of `CORE.md` says how it is known. `[inferred]` is deduced from reading and not run, `[external]` came from a web page, a tool's output or another person's note and was not reproduced here. A line of `# Brief` ending in `[external]` is named at every session start.
+- `memory-3layer doctor` checks the install in one call: tools, the profile, the secret store, hooks set once and not twice in Claude Code, the faults in the journal of hook runs, the storages, the search. `/memory status` runs it.
+- A search that finds nothing says so in words, where it printed nothing, and the query is kept: `memory-3layer search --misses`.
+- `uninstall.sh` removes a manual install. It shows the plan by default, never touches memory, secrets or the config, and removes nothing while `settings.json` still runs the hooks.
+
 ## v8.0.7 — 2026-12-16 — A journal of hook runs
 
 A hook that fails says so to nobody: the harness goes on without it. 8.0.6 was found by reading transcripts after the fact; this is the record to read instead.

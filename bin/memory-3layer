@@ -558,6 +558,18 @@ for i, t in enumerate(turns[-keep:], 1):
 PY
 }
 
+trim_log() {
+  # A journal kept in the state directory is cut to its newer half past HOOK_LOG_BYTES.
+  local f=$1 size
+  [[ "$HOOK_LOG_BYTES" =~ ^[1-9][0-9]*$ ]] || return 0
+  size=$(wc -c < "$f" 2>/dev/null | tr -d ' ')
+  if (( ${size:-0} > HOOK_LOG_BYTES )); then
+    tail -c "$((HOOK_LOG_BYTES / 2))" "$f" 2>/dev/null | sed 1d > "$f.$$" 2>/dev/null && mv -f "$f.$$" "$f" 2>/dev/null
+    rm -f "$f.$$" 2>/dev/null
+  fi
+  return 0
+}
+
 hook_log() {
   # hook_log <event> <ok|degraded|failed> <session id> <note>: one line of the journal of
   # hook runs, $STATE_DIR/hooks.log. A hook that fails says nothing to anyone: the harness
@@ -568,13 +580,7 @@ hook_log() {
   mkdir -p "$STATE_DIR" 2>/dev/null || return 0
   key=$(project_key 2>/dev/null) || key=""
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "${3:--}" "${key:--}" "${4:-}" >> "$f" 2>/dev/null || return 0
-  [[ "$HOOK_LOG_BYTES" =~ ^[1-9][0-9]*$ ]] || return 0
-  size=$(wc -c < "$f" 2>/dev/null | tr -d ' ')
-  if (( ${size:-0} > HOOK_LOG_BYTES )); then
-    tail -c "$((HOOK_LOG_BYTES / 2))" "$f" 2>/dev/null | sed 1d > "$f.$$" 2>/dev/null && mv -f "$f.$$" "$f" 2>/dev/null
-    rm -f "$f.$$" 2>/dev/null
-  fi
-  return 0
+  trim_log "$f"
 }
 
 cmd_hooks() {
@@ -645,6 +651,81 @@ cmd_hooks() {
         for (i = from; i <= nbad; i++) print bad[i]
       }
     }' "$f"
+}
+
+cmd_doctor() {
+  # doctor: is this install in working order. One line a check; exit 1 when one is wrong.
+  # It reads and reports, and changes nothing.
+  local bad=0 v n f last age cc=0 here d
+  good() { printf '  ok    %s\n' "$*"; }
+  warn() { printf '  WARN  %s\n' "$*"; bad=1; }
+  note() { printf '  -     %s\n' "$*"; }
+  echo "memory-3layer doctor"
+  echo "Client: $SELF_DIR/memory-3layer"
+  echo "Tools:"
+  if (( BASH_VERSINFO[0] >= 4 )); then good "bash ${BASH_VERSION%%(*}"
+  elif bash4 >/dev/null; then good "bash ${BASH_VERSION%%(*}, and a newer one for migrate"
+  else note "bash ${BASH_VERSION%%(*}: enough for everything but migrate"; fi
+  command -v git >/dev/null 2>&1 && good "git" || warn "git is missing: no project keys from remotes, no sync"
+  command -v python3 >/dev/null 2>&1 && good "python3" || warn "python3 is missing: a compaction is logged without the last user turns"
+  command -v qmd >/dev/null 2>&1 && good "qmd" || note "qmd is not installed: search is by plain text"
+  if command -v memory-3layer >/dev/null 2>&1; then good "memory-3layer is in PATH ($(command -v memory-3layer))"
+  else warn "memory-3layer is not in PATH: an agent told to run it will not find it. Run: bash $SELF_DIR/memory-3layer install-cli"; fi
+  echo "Memory:"
+  [[ -d "$HOME_DIR" ]] && good "data: $HOME_DIR" || warn "no data directory: $HOME_DIR"
+  f=$(identity_file)
+  if [[ ! -f "$f" ]]; then warn "no profile: $f"
+  elif grep -q '<your name' "$f" 2>/dev/null; then warn "the profile is still the template: $f"
+  else
+    n=$(grep -c . "$f")
+    (( n <= 25 )) && good "profile: $n lines" || warn "the profile has $n lines, the protocol keeps it to 25: $f"
+  fi
+  if [[ -d "$SECRETS_DIR" ]]; then
+    v=$(stat -c %a "$SECRETS_DIR" 2>/dev/null || stat -f %Lp "$SECRETS_DIR" 2>/dev/null)
+    [[ "$v" == 700 ]] && good "secret store is closed to others" || warn "the secret store is open to others (mode $v): chmod 700 $SECRETS_DIR"
+  fi
+  mkdir -p "$STATE_DIR" 2>/dev/null && [[ -w "$STATE_DIR" ]] && good "state: $STATE_DIR" || warn "the state directory cannot be written: $STATE_DIR"
+  echo "Hooks:"
+  # A manual install and a plugin at once run every hook twice.
+  d="${CLAUDE_HOME:-$HOME/.claude}/settings.json"
+  if [[ -f "$d" ]]; then
+    n=$(grep -cE '"memory-3layer@[^"]*"[[:space:]]*:[[:space:]]*true' "$d")
+    grep -qE 'hooks/session-start\.sh|bin/memory-3layer"? (guard|sync|context)' "$d" && cc=1
+    if (( n + cc >= 2 )); then warn "Claude Code has memory-3layer set more than once in $d (plugins enabled: $n, hooks of a manual install: $cc): every hook runs for each. Keep one."
+    elif (( n + cc == 1 )); then good "Claude Code: one install ($( (( cc )) && echo manual || echo plugin))"
+    else note "Claude Code: no install is named in $d"; fi
+  fi
+  f="$STATE_DIR/hooks.log"
+  if [[ ! -s "$f" ]]; then
+    note "no hook run is recorded yet: start a session, then run this again"
+  else
+    last=$(awk -F'\t' '$2 == "SessionStart" { t = $1 } END { print t }' "$f")
+    if [[ -z "$last" ]]; then warn "no session start is recorded, though other hooks ran: the SessionStart hook is not set"
+    else
+      age=$(( ($(date +%s) - $(to_epoch "$last" || echo 0)) / 86400 ))
+      (( age <= 7 )) && good "last session start: $last" || note "last session start: $last, $age days ago"
+    fi
+    here=$(cmd_hooks | awk '/^  [A-Za-z]+ +ok / && /degraded|failed/')
+    if [[ -n "$here" ]]; then warn "in the last 7 days some runs did their work in part or not at all (memory-3layer hooks):"; printf '%s\n' "$here" | sed 's/^/      /'
+    else good "no degraded or failed run in the last 7 days"; fi
+  fi
+  echo "Sync:"
+  v=$(MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" \
+    bash "$SELF_DIR/memory-sync.sh" status 2>&1 </dev/null)
+  if [[ ! "$v" =~ [^[:space:]] ]]; then note "no storage is set: memory stays on this machine"
+  else
+    n=$(printf '%s\n' "$v" | grep -c '^  state: ')
+    here=$(printf '%s\n' "$v" | grep '^  state: ' | grep -vc '^  state: ok')
+    (( here == 0 )) && good "storages: $n, each in order" || warn "storages: $here of $n not in order (memory-3layer sync status)"
+    printf '%s\n' "$v" | grep -E '^(note|warning):' | sed 's/^/  -     /'
+  fi
+  echo "Search:"
+  f="$STATE_DIR/search-misses.log"
+  if [[ -s "$f" ]]; then note "$(grep -c . "$f") searches found nothing (memory-3layer search --misses)"
+  else good "no search has come back empty"; fi
+  echo
+  (( bad == 0 )) && echo "All in order." || echo "Something needs a look: the lines marked WARN."
+  return $bad
 }
 
 cmd_precompact() {
@@ -1304,6 +1385,28 @@ search_hubs() {
   return 0
 }
 
+cmd_search_logged() {
+  # A search that found nothing is where memory has a gap, or where its search does:
+  # the query goes to search-misses.log in the state directory, and `search --misses`
+  # lists them. The agent is told in words, since no output reads as a failed command.
+  local out f="$STATE_DIR/search-misses.log" q
+  if [[ "${1:-}" == --misses ]]; then
+    [[ -s "$f" ]] || { echo "No search has come back empty yet ($f)."; return 0; }
+    printf 'Searches that found nothing, newest last (%s):\n' "$f"
+    tail -n "${2:-30}" "$f" | awk -F'\t' '{ printf "  %s  %s  %s\n", $1, $2, $3 }'
+    return 0
+  fi
+  out=$(cmd_search "$@") || return $?
+  if printf '%s\n' "$out" | grep -qvi -e '^== ' -e '^[[:space:]]*$' -e '^no results'; then
+    printf '%s\n' "$out"
+    return 0
+  fi
+  q=$*; q=${q//[$'\t\n\r']/ }
+  mkdir -p "$STATE_DIR" 2>/dev/null &&
+    printf '%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(project_key 2>/dev/null || echo -)" "${q:0:300}" >> "$f" 2>/dev/null && trim_log "$f"
+  echo "Nothing in memory matches: $q. Try other words or fewer of them, a word of the other language the notes may be in, or drop --here."
+}
+
 cmd_refresh() {
   # Rebuild the search index. Vectors stay manual: `qmd embed` takes minutes of CPU.
   # --debounce is the session-start form: at most every 6 hours, silent without qmd.
@@ -1351,7 +1454,9 @@ memory-3layer — agent memory that belongs to no harness
   projects                                      keys that have memory
   assign <old folder> <key>                     give an unattributed folder its project
   search [--here] [-n N] <query>                search own memory, and other members' in a hub
+  search --misses [N]                           the last searches that found nothing
   refresh [--debounce]                          rebuild the search index
+  doctor                                        is this install in working order: tools, memory, hooks, sync, search
   hooks [--days N]                              what the hooks did on this machine: runs, failures, what followed each compaction
   guard                                         PreToolUse hook: block secrets, allow the data dir
   secret <command>                              local secret store: put, list, run, scan...
@@ -1387,6 +1492,7 @@ case "$cmd" in
   context) cmd_context "$@" ;;
   precompact) cmd_precompact ;;
   hooks) cmd_hooks "$@" ;;
+  doctor) cmd_doctor ;;
   sync)
     if [[ "${1:-}" == tick ]]; then
       MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" bash "$SELF_DIR/memory-sync.sh" "$@" </dev/null
@@ -1408,7 +1514,7 @@ case "$cmd" in
   rekey) cmd_rekey "$@" ;;
   projects) cmd_projects ;;
   assign) cmd_assign "$@" ;;
-  search) cmd_search "$@" ;;
+  search) cmd_search_logged "$@" ;;
   refresh) cmd_refresh "$@" ;;
   guard) MEMORY_3LAYER_SCOPE_HERE="$SCOPE_HERE" MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" guard ;;
   secret) MEMORY_3LAYER_PROJECT_KEY="$(project_key 2>/dev/null)" MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" "$@" ;;

@@ -143,6 +143,16 @@ The guard and the sync tick run at every tool call and are not recorded; sync ha
 
 `memory-3layer hooks [--days N]` sums up the last 7 days: runs by event and outcome, the degraded and failed ones line by line, and for each compaction what the next session start of the same session said. `compact` is the usual order. `resume` is a session compacted while it was idle: the harness compacts in the background and reports no start after a compaction, so the session is given its task's state as at any resume and is not told that its context was compacted. Whether that happens, and how often, is what this count is for. The journal is cut to its newer half when it passes `HOOK_LOG_BYTES` (1000000).
 
+`memory-3layer doctor` checks the install in one call and changes nothing: the tools the client leans on, the profile, the secret store's mode, whether Claude Code has the hooks set once and not twice, the last session start and the faults of the last 7 days from this journal, the state of each storage, and how many searches found nothing. It exits 1 when a check is wrong.
+
+## What comes back, and what is known
+
+The state of a task that a session is given stands between `<task-record>` tags, under a line saying it is a record of past work and not a request. A journal quotes the user, and since 8.0.6 the hook copies the last user turns into it: without the frame a turn answered an hour ago reads like one asked now. A closing tag inside a journal is defused, so a record cannot end itself early.
+
+A record carries the code revision it was written at, which says when, and not whether it was checked. So a line of `CORE.md` says how it is known: `[inferred]` for what was deduced from reading and not run, `[external]` for what came from a web page, a tool's output or another person's note and was not reproduced here; a line with neither makes no claim either way, as every line written before 8.0.8 is. The marks are the agent's to keep, by protocol rule 7. The client checks one thing: a line of `# Brief` ending in `[external]` is named at every session start, since the brief is read as the rules of the project.
+
+A search that finds nothing now says so in words, where it used to print nothing, and the query goes to `search-misses.log` in the state directory: `memory-3layer search --misses` lists them. They are where memory has a gap or its search does.
+
 ## Sync
 
 `bin/memory-sync.sh` routes by file name, and today anything unknown becomes the `project` layer with the parent directory taken as the key. So this has to change before any of it reaches a storage:

@@ -85,6 +85,7 @@ memory-3layer core init                 # перевести проект с SES
 memory-3layer sync init <git-адрес>     # задать хранилище по умолчанию
 memory-3layer sync status               # состояние каждого хранилища
 memory-3layer hooks                     # что делали хуки на этой машине и что сорвалось
+memory-3layer doctor                    # в порядке ли установка
 memory-3layer secret put <name>         # сохранить секрет, затем писать в память secret://<name>
 memory-3layer key                       # ключ этого проекта
 memory-3layer                           # все команды
@@ -110,6 +111,7 @@ templates/, memory/   шаблоны IDENTITY.md и README хаба памяти
 tools/package.sh      сборка пакета для одного харнесса
 tools/publish.sh      публикация пакета в его репозиторий
 install.sh            ручная установка в ~/.claude
+uninstall.sh          снимает ручную установку; память остаётся
 ```
 
 Тесты на bash, они же запускаются в CI:
