@@ -1,5 +1,10 @@
 # Changelog
 
+## v8.0.11 — 2026-12-17 — Two faults in what `task show` shows
+
+- A task name used again within a month: `task show <name>` gave the first closed journal with that name, not the latest.
+- After a checkpoint much smaller than the one before it, the decisions and notes written between the two were shown nowhere: the older checkpoint stayed as the state, and the list started from the smaller one. Only a checkpoint that becomes the state now stands for the records before it.
+
 ## v8.0.10 — 2026-12-16 — Two bugs in how journals are written, and tasks nobody closes
 
 - A write that waited five seconds for a journal's lock went on without it, wrote beside the writer that held it, and then removed that writer's lock. It now waits thirty seconds and, without the lock, writes nothing and says so.

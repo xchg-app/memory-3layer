@@ -136,7 +136,11 @@ find_task() {
   # The active journal, or the newest archived one with this name.
   local f; f=$(active_file "$1")
   [[ -f "$f" ]] && { printf '%s' "$f"; return 0; }
-  f=$(find "$ARCHIVE" -type f -name "$1*.md" 2>/dev/null | grep -E "/$1(\.[0-9T:Z-]+)?\.md$" | sort | tail -n1)
+  # Within a month <name>.md is the oldest: a name used again is archived with the time
+  # after it. A plain sort puts <name>.md last, so its key is made the smallest.
+  f=$(find "$ARCHIVE" -type f -name "$1*.md" 2>/dev/null | grep -E "/$1(\.[0-9T:Z-]+)?\.md$" |
+    awk -F/ -v n="$1.md" '{ k = $0; if ($NF == n) k = substr($0, 1, length($0) - length(n)) " "; print k "\t" $0 }' |
+    LC_ALL=C sort | tail -n1 | cut -f2-)
   [[ -n "$f" ]] && { printf '%s' "$f"; return 0; }
   return 1
 }
@@ -316,7 +320,9 @@ show() {
     # one stays shown, with the latest such report after it.
     function settle() {
       if (cpd == "") return
-      if (length(cp) * 2 >= length(st)) { st = cp; std = cpd; late = ""; lated = ""; nlate = 0 }
+      # Only a state checkpoint stands for the decisions and notes before it: after a
+      # smaller one they stay shown, or they would be in neither.
+      if (length(cp) * 2 >= length(st)) { st = cp; std = cpd; late = ""; lated = ""; nlate = 0; offd = mkd; offn = mkn }
       else { late = cp; lated = cpd; nlate++ }
     }
     $0 ~ h {
@@ -325,7 +331,7 @@ show() {
       # A record of the pre-compaction hook is not one of the notes of the agent: the latest is
       # shown apart, and a checkpoint written after it stands for it too.
       if (t == "note" && $0 ~ / by:hook( |$)/) { t = "hooknote"; hn = ""; hnd = substr($2, 1, 10) }
-      if (t == "checkpoint") { settle(); cp = ""; cpd = substr($2, 1, 10); nd = 0; nn = 0; hn = ""; hnd = "" }
+      if (t == "checkpoint") { settle(); cp = ""; cpd = substr($2, 1, 10); mkd = nd; mkn = nn; hn = ""; hnd = "" }
       if (t == "decision") { nd++; dec[nd] = "- " substr($2, 1, 10) ": " }
       if (t == "note") { nn++; note[nn] = "- " substr($2, 1, 10) ": " }
       if (t == "blocker") kind = t; else if (t == "next") kind = t
@@ -346,7 +352,8 @@ show() {
     END {
       sub(/\n+$/, "", goal); sub(/\n+$/, "", nx); sub(/\n+$/, "", bl); sub(/\n+$/, "", res)
       settle(); sub(/\n+$/, "", st); sub(/\n+$/, "", late)
-      since = cpd == "" ? "" : " since the checkpoint"
+      since = std == "" ? "" : " since the checkpoint"
+      nd -= offd; nn -= offn
       if (goal != "") print "Goal: " goal
       if (cpcap > 0 && length(st) > cpcap) st = head(st, cpcap) "\n(the checkpoint is cut here to fit the session context: memory-3layer task show " slug " gives it whole)"
       if (std != "") print "Checkpoint " std ":\n" st
@@ -356,11 +363,11 @@ show() {
       if (days >= limit) print "(next is " days "d old: check it against what was done before continuing)"
       if (nd > 0 && keepd > 0) {
         print (nd > keepd ? "Last " keepd " decisions of " nd since " (the rest are in --log):" : "Decisions" since ":")
-        for (i = (nd > keepd ? nd - keepd + 1 : 1); i <= nd; i++) { sub(/\n+$/, "", dec[i]); print dec[i] }
+        for (i = (nd > keepd ? nd - keepd + 1 : 1) + offd; i <= nd + offd; i++) { sub(/\n+$/, "", dec[i]); print dec[i] }
       }
       if (nn > 0 && keep > 0) {
         print (nn > keep ? "Last " keep " notes of " nn since ":" : "Notes" since ":")
-        for (i = (nn > keep ? nn - keep + 1 : 1); i <= nn; i++) {
+        for (i = (nn > keep ? nn - keep + 1 : 1) + offn; i <= nn + offn; i++) {
           sub(/\n+$/, "", note[i])
           print (length(note[i]) > cap ? substr(note[i], 1, cap) "... (the whole note is in --log)" : note[i])
         }

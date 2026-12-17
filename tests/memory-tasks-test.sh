@@ -258,6 +258,7 @@ has "a much smaller checkpoint is flagged" "$(echo "short" | m task log long che
 out=$(m task show long)
 has "the state checkpoint stays in show after a much smaller one" "$out" "state line two"
 has "the smaller one follows it" "$out" "much smaller, so the one above is kept"
+has "notes between the state checkpoint and a much smaller one stay shown" "$out" "new finding"
 ok "a whole state replaces both" "$(printf 'new state one\nnew state two\n' | m task log long checkpoint; m task show long | grep -c 'state line two\|much smaller')" "0"
 echo done | m task close long >/dev/null
 
@@ -282,6 +283,7 @@ has "state lists it as closed, with the result" "$(m state)" "ship: Shipped v1"
 hasnt "and not as active" "$(m state)" "ship [active]"
 out=$(m task show ship); has "closed task can be read" "$out" "Result: Shipped v1"; has "closed status" "$out" "[done]"
 echo again | m task open ship >/dev/null; echo done2 | m task close ship >/dev/null
+has "a name used again in a month: show gives the newest closed" "$(m task show ship)" "Result: done2"
 ok "a reused name keeps the older journal" "$(find "$J/archive" -name 'ship*.md' | wc -l | tr -d ' ')" 2
 git -C "$R" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
 echo g | CLAUDE_CODE_SESSION_ID=sess-git m task open gitpos >/dev/null
