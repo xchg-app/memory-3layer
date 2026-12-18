@@ -384,6 +384,12 @@ echo b > "$R/tools/pub.sh"; git -C "$R" -c user.name=t -c user.email=t@t commit 
 has "path rule: a path changed since is marked" "$(hint s-h3 "$R/tools/pub.sh")" "changed in 1 commits since"
 cp "$T/core.bak" "$P/CORE.md"; tick >/dev/null
 
+# --- a write into the harness's own memory goes through, with a word on where lasting things go ---
+nm() { printf '{"session_id":"%s","cwd":"%s","tool_name":"%s","tool_input":{"file_path":"%s"}}' "$1" "$R" "$2" "$HOME/.claude/projects/-r/memory/x.md" | m hint; }
+has "native memory: a write is told where CORE.md is" "$(nm s-nm Write)" "$P/CORE.md"
+ok "native memory: once a session" "$(nm s-nm Write)" ""
+ok "native memory: a read is not" "$(nm s-nm2 Read)" ""
+
 # --- a part of the context stays within what a harness gives the agent whole ---
 len() { python3 -c 'import json,sys; print(len(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"]))'; }
 part() { echo "{\"hook_event_name\":\"SessionStart\",\"source\":\"$2\",\"session_id\":\"sess-big\"}" | CLAUDE_CODE_SESSION_ID= m context --part "$1"; }

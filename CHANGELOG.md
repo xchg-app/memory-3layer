@@ -1,5 +1,9 @@
 # Changelog
 
+## v8.3.0 — 2026-12-18 — A word at the harness's own memory
+
+- An agent that writes into its harness's own memory (Claude Code: `~/.claude/projects/*/memory/`; Qwen Code: `~/.qwen/memory/`, `~/.qwen/projects/*/memory/`) is told once a session, by the `hint` hook, that this memory stays on the machine, and where what must last goes: the `CORE.md` of the session's project, or `IDENTITY.md` at the user's word. The write is not blocked. Found when Claude Code's memory turned out to be on, unnoticed, on a machine where it had been off: 16 notes in five projects stayed outside memory-3layer.
+
 ## v8.2.0 — 2026-12-18 — Memory for subagents
 
 - A subagent started with nothing of memory. `SubagentStart` now gives it the profile and the brief, and tells it to write nothing to memory and return what is worth keeping in its report: the agent that started it records it. The tasks are not given. Hooked in all three harnesses. The fault was found live in Claude Code; the fix is checked by tests only.

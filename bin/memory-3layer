@@ -411,6 +411,29 @@ rule_rev() {
     END { print last }' | tr -d +
 }
 
+native_memory_hint() {
+  # native_memory_hint <hook input> <file> <session>: a write into the harness's own memory
+  # is let through, and the agent is told once a session that it stays on this machine.
+  # Returns 1 for any other file, so the path rules are looked up as before.
+  local input=$1 file=$2 sid=$3 harness cc="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" cwd="" key target seen
+  case "$file" in
+    "$cc"/projects/*/memory/*) harness="Claude Code" ;;
+    "$HOME"/.qwen/memory/*|"$HOME"/.qwen/projects/*/memory/*) harness="Qwen Code" ;;
+    *) return 1 ;;
+  esac
+  [[ "$input" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"Read\" ]] && return 0
+  seen="$STATE_DIR/hints/${sid:-nosession}"
+  if [[ -n "$sid" ]]; then
+    grep -qxF native-memory "$seen" 2>/dev/null && return 0
+    mkdir -p "$STATE_DIR/hints"; echo native-memory >> "$seen"
+  fi
+  [[ "$input" =~ \"cwd\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && cwd=${BASH_REMATCH[1]}
+  target="the project's CORE.md (memory-3layer path project)"
+  [[ -n "$cwd" && -d "$cwd" ]] && key=$(cd "$cwd" && project_key "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" 2>/dev/null) \
+    && in_scope "$key" && target="$HOME_DIR/projects/$key/CORE.md"
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$(json_escape "This is $harness's own memory: a cache on this machine, which another machine or another agent will not see. The write goes through. What must last goes into memory-3layer as well: a fact about the project into $target, about the user into IDENTITY.md at their word. (Said once a session.)")"
+}
+
 cmd_hint() {
   # PreToolUse hook on reading or editing a file: the rules CORE.md keeps for that path,
   # once a session. A rule that matters for some files only stays out of the brief and
@@ -425,6 +448,7 @@ cmd_hint() {
   [[ "$input" =~ \"(file_path|absolute_path|path)\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && file=${BASH_REMATCH[2]}
   [[ -n "$file" && "$file" != *\\* ]] || return 0
   [[ "$file" == /* ]] || { [[ "$input" =~ \"cwd\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && file="${BASH_REMATCH[1]}/$file"; }
+  native_memory_hint "$input" "$file" "$sid" && return 0
   dir=$(dirname "$file")
   while [[ ! -d "$dir" && "$dir" != / ]]; do dir=$(dirname "$dir"); done
   root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 0
