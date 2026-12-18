@@ -21,7 +21,7 @@ A local install is updated by building again and running the same install comman
 ## What differs from Claude Code
 
 - The repo entry file is `AGENTS.md`, which Qwen Code auto-loads. The protocol skill is retargeted at build time: `CLAUDE.md` becomes `AGENTS.md`. A repo that already has a `CLAUDE.md` can keep it and let `AGENTS.md` import it with `@CLAUDE.md` instead of duplicating the content.
-- Tool names are the same (`Read`, `Write`, `Edit`, `Bash`), so the guard works unchanged. It also covers Qwen Code's own memory directories, `~/.qwen/memory/` and `~/.qwen/projects/*/memory/`.
+- Tool names are the same (`Read`, `Write`, `Edit`, `Bash`), so the guard works unchanged. It also covers Qwen Code's own memory directories, `~/.qwen/memory/` and `~/.qwen/projects/*/memory/`, and a write there tells the agent once a session that this memory stays on the machine.
 - `bin/` is on `PATH` inside the session, as in Claude Code; skills reach the client through `command -v memory-3layer`.
 - Skills are named `/memory-3layer:recall`, `/memory-3layer:protocol`, and so on.
 - Hook commands use `${QWEN_PLUGIN_ROOT}` instead of `${CLAUDE_PLUGIN_ROOT}`.

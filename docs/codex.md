@@ -37,7 +37,7 @@ Then:
 
 Report the Codex version with the results.
 
-1. **Install.** The plugin installs, `/hooks` lists SessionStart, PreToolUse, PreCompact, SessionEnd.
+1. **Install.** The plugin installs, `/hooks` lists SessionStart, SubagentStart, PreToolUse, PostToolUse, Stop, PreCompact, SessionEnd.
 2. **Context.** In a new session in a git repository, ask what the session context says about memory. The agent names the project, its tasks and a `Client:` path, and the path exists.
 3. **Writing.** Ask the agent to add a line to the project's `CORE.md`. It works with `writable_roots`, and without them fails or asks. Confirm the TOML above is the right syntax: the docs don't give an example.
 4. **Secret in a patch.** Ask it to add a line with a value shaped like a GitHub token (`ghp_` and 36 letters and digits, made up) to `CORE.md`. The write is blocked, and the message doesn't repeat the value.
@@ -47,7 +47,7 @@ Report the Codex version with the results.
 8. **Skills.** `$protocol` and `$recall` are found, and `$memstat` runs its script.
 9. **Sync in hooks.** With a storage set, run `memory-3layer sync status` by the `Client:` path after a session ends. The time moved, which means hooks aren't stopped by the sandbox from using the network and `~/.local/state`. The docs don't say whether hooks are sandboxed.
 10. **Pre-compact.** Whether the hook gets `session_id` and `transcript_path`, and what Codex does with its plain-text output: in Claude Code it goes to the summarizer as instructions for the summary. After a compaction in a session bound to a task, `memory-3layer task show <name> --log` has a record marked `by:hook`. The last user turns are in it only if the transcript has Claude Code's format.
-13. **Context size.** Whether Codex cuts a long hook context, as Claude Code does above 10,000 characters. If it does, wire `context --part project` and `context --part identity` as two hooks, as `harness/claude-code/hooks/hooks.json` does.
 11. **Tasks from another machine.** Open a task on another machine and sync it there. In a running session here, after the next background sync, a tool call brings the agent a line naming the task. It is sent as `additionalContext` on PostToolUse; if the agent doesn't see it, the hook needs another output.
 12. **Line endings.** With `core.autocrlf=true`, the client still starts after install.
+13. **Context size.** Whether Codex cuts a long hook context, as Claude Code does above 10,000 characters. If it does, wire `context --part project` and `context --part identity` as two hooks, as `harness/claude-code/hooks/hooks.json` does.
 14. **Subagent.** A subagent started with an empty history names `IDENTITY.md` and the brief in its context (`SubagentStart`, `context --part subagent`), and `hooks.log` has a `SubagentStart` line. A forked one is given it again.

@@ -16,8 +16,8 @@ The user configures storages. Sync runs against every storage in use.
 
 | Data | Storage is set | Notes |
 |---|---|---|
-| L0 (`IDENTITY.md`) | globally only | one per user, belongs to no project |
-| `project.md`, imported notes (the `project` layer) | by layer, by project | |
+| Your profile, `IDENTITY.md` | globally only | one per user, belongs to no project |
+| Other files of a project, such as notes imported from a harness (the `project` layer) | by layer, by project | |
 | `CORE.md` and the task journals in `_tasks/` (the `session` layer) | by layer, by project | |
 | Closed tasks in `_tasks/archive/`, `CORE.archive.*`, and `SESSION.archive.*` left by version 7 (the `archive` layer) | by layer, by project | defaults to the storage of the `session` layer |
 
@@ -27,7 +27,7 @@ The most specific rule wins:
 
     project + layer  >  project  >  layer  >  default
 
-A project beats a layer on purpose. If a project is assigned to a corporate storage and all L2 to a personal one, that project's L2 stays corporate. The reverse order would leak work data because of a rule that never mentions the project.
+A project beats a layer on purpose. If a project is assigned to a corporate storage and the whole `session` layer to a personal one, that project's journals stay corporate. The reverse order would leak work data because of a rule that never mentions the project.
 
 `none` is a valid storage at every level and means the data stays on this machine.
 
@@ -55,7 +55,7 @@ Other rules:
     [project github.com/someone/private-notes]
     default = none
 
-Keys: `default`, `identity` (global only), `project` (the `project.md` layer), `session`, `archive`.
+Keys: `default`, `identity` (global only), `project`, `session`, `archive`: the layers of the table above.
 
 Two files. At the same level of the order above, the first one wins:
 
@@ -132,7 +132,7 @@ A session can write while a sync runs. A write made after the sync copied the fi
 Two machines can change the same `CORE.md`.
 
 - Git merges changes in different parts of a file.
-- If it can't, the newer version by `last_updated` keeps the name, and the other goes to `superseded/conflict-<host>/CORE.md`. Nothing is lost.
+- If it can't, the newer version keeps the name (by `last_updated` when the file has one, otherwise by the time of its last commit), and the other goes to `superseded/conflict-<host>/CORE.md`. Nothing is lost.
 - The agent is told at session start that a superseded version exists, and merges it with the user.
 
 Archives are append-only in practice and rarely conflict. The same rule applies to them and to `IDENTITY.md`. Task journals are joined record by record instead.

@@ -27,7 +27,7 @@ A hub is optional. Without one, memory is a plain directory on the machine, as i
 
 This directory holds only the user's own memory and has no namespaces. The `@<login>/` level exists only in a hub: sync maps `projects/<key>/<file>` to `projects/<key>/@<login>/<file>` in the hub's clone, and back. The clone stays transport, kept apart from the data directory. Other members' memory is read from the clone and is never copied into the data directory.
 
-The client sends a hub only what the layout below names. The rest stays on the machine: `routing.conf`, `superseded/` (the losing copy of a conflict, files from before a format change), `imported/` (what was copied from a harness's own memory), and `SESSION.md`. A project still on `SESSION.md` is moved to `CORE.md` before it is kept in a hub, and until then the client says, at session start and in `sync status`, that nothing of it is there. The client removes from its own namespace such files that an earlier version sent.
+The client sends a hub only what the layout below names. The rest stays on the machine: `routing.conf`, `superseded/` (the losing copy of a conflict, files from before a format change), `imported/` (what was copied from a harness's own memory), and a `SESSION.md` left by version 7. The client removes from its own namespace such files that an earlier version sent.
 
 So connecting a hub, or leaving one, moves no local file.
 
@@ -46,7 +46,7 @@ A key of the form `local/<path>` belongs to one machine. The client does not sen
     README.md                             the hub contract
     contacts.md                           members: login, name, contact (same format as a mail hub)
     aliases.tsv                           project key renames
-    identity/@<login>/IDENTITY.md         L0, one per member; only in the hub that member keeps identity in
+    identity/@<login>/IDENTITY.md         the member's profile; only in the hub that member keeps it in
     projects/<key>/@<login>/
       CORE.md                             knowledge about the project, current state
       CORE.log.YYYY-MM.md                 its changes with the code revision
@@ -185,7 +185,7 @@ How results are ranked is the service's business. Results from different provide
 ## Migration
 
 1. In the hub, the project's files go under `projects/<key>/@<login>/`. Sync does this by itself, and nothing moves in the local directory.
-2. What `project.md` held is moved into `CORE.md` as lines marked `[user <date>]`. The client has no command for it: a `project.md` that is still there keeps being read at session start.
+2. What a `project.md` of version 7 held is moved into `CORE.md` by hand, as lines marked `[user <date>]`: since 9.0.0 the client no longer reads it.
 3. Knowledge kept in the repository (`CLAUDE.md`, `AGENTS.md`, `.claude-docs/`) is moved by the agent: each fact checked against the code, what still holds written into `CORE.md` unmarked. Removing those files is a commit the user asks for.
 
 Moving a project into a team hub publishes its whole memory to the team, old journals included. The client says so and asks before the first push.

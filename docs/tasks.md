@@ -1,6 +1,6 @@
 # Task journals and CORE.md
 
-Status: an experiment, developed on `main` of the fork `xchg-app/memory-3layer` and published as version 8.
+Status: accepted on 16.12.2026, after six weeks of real work: 140 tasks and 2,688 records. Developed on `main` of the fork `xchg-app/memory-3layer`, published since version 8.
 
 ## Why
 
@@ -95,7 +95,7 @@ The first line of the result is what a later session sees of the task: the list 
 
 Injected, so it can't be skipped:
 
-    Memory: github.com/openronin/memory-3layer
+    Project: github.com/owner/repo
     Active tasks:
       release-v7.1 [blocked] waiting for the admin's approval
       docs-rewrite [active] commit the README
@@ -170,7 +170,7 @@ A search that finds nothing now says so in words, where it used to print nothing
 
 ## Sync
 
-`bin/memory-sync.sh` routes by file name, and today anything unknown becomes the `project` layer with the parent directory taken as the key. So this has to change before any of it reaches a storage:
+`bin/memory-sync.sh` routes by file name; anything else in a project is the `project` layer:
 
 | File | Layer |
 |---|---|
@@ -187,23 +187,11 @@ A machine that still has a closed task's journal can bring it back, and the task
 
 Until 9.0.0 a project without `CORE.md` kept its working state in one `SESSION.md`, and `memory-3layer core init` moved it over; `migrate` copied data of older versions out of a harness's folder. Both are gone: a project starts on `CORE.md` and tasks, and the agent creates `CORE.md` when it has something to keep. `SESSION.archive*` files left in the data stay where they are; search finds them and sync carries them.
 
-## The experiment
+## Where it is published
 
-The experiment is published as version 8 from the fork `xchg-app/memory-3layer`, with packages in `xchg-app/memory-3layer-<harness>`. Version 7 stays published and unchanged in `openronin`. If the experiment is accepted there, releases move back.
-
-- **Plugin.** Installed from the fork's package repository. Only one memory-3layer plugin can be enabled, or hooks run twice. A build from a working copy stands beside it as a local marketplace: `tools/package.sh <harness> <dir> --dev`.
-
-## What decides it
-
-After two weeks of real work on this repository:
-
-1. The agent keeps journals on its own, without reminders.
-2. The context at session start is smaller than today.
-3. Nothing is lost across compactions.
-4. Work doesn't drift into `CORE.md` because writing there is easier. If it does, the scheme gets simpler rather than gaining rules.
+From the fork `xchg-app/memory-3layer`, with packages in `xchg-app/memory-3layer-<harness>`. Version 7 stays published and unchanged in `openronin`; if the fork's line is accepted there, releases move back. Only one memory-3layer plugin can be enabled, or hooks run twice. A build from a working copy stands beside it as a local marketplace: `tools/package.sh <harness> <dir> --dev`.
 
 ## Open
 
-- Search over tasks and archives: a separate review after the first version. Journals and archives are plain markdown, so qmd indexes them as they are.
 - Codex: session id and hook behaviour are unverified.
 - A task closed on one machine while another keeps logging to it comes back as active, with the archive beside it. That copy holds records written after the close, so it stays and shows as active.
