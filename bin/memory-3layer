@@ -17,8 +17,6 @@ SELF_DIR=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}"
 CONFIG_FILE="${MEMORY_3LAYER_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/memory-3layer/config}"
 
-L2_SOFT_BYTES=40000
-L2_HARD_BYTES=80000
 # Characters one part of the session context may take, 0 for any number. Claude Code gives
 # an agent only the first 2,000 characters of a hook's context that is over 10,000.
 CONTEXT_CHARS=${CONTEXT_CHARS:-9500}
@@ -265,28 +263,6 @@ json_escape() {
   printf '%s' "$s"
 }
 
-session_notes() {
-  # Staleness and size warnings for the SESSION.md at $1.
-  local f=$1 stamp epoch age bytes
-  [[ -f "$f" ]] || return 0
-  stamp=$(grep -oE 'last_updated:[[:space:]]*[0-9T:.Z+-]+' "$f" | head -n1 | sed 's/last_updated:[[:space:]]*//')
-  if [[ -z "$stamp" ]]; then
-    printf '\n\nNOTE: SESSION.md has no last_updated marker, so it may be out of date. Confirm the goal with the user before work that relies on it.'
-  else
-    epoch=$(to_epoch "$stamp" || echo 0)
-    age=$(( $(date +%s) - epoch ))
-    if [[ $epoch -gt 0 && $age -gt 86400 ]]; then
-      printf "\n\nSTALE: SESSION.md was last updated %dd %dh ago and may describe another task. Before work that relies on it or writes to it, quote its goal to the user and ask whether to continue or reset. Answer a question that does not depend on it without asking." $((age / 86400)) $(((age % 86400) / 3600))
-    fi
-  fi
-  bytes=$(wc -c < "$f" | tr -d ' ')
-  if [[ "${L2_HARD_BYTES:-0}" -gt 0 && "$bytes" -ge "${L2_HARD_BYTES:-0}" ]]; then
-    printf '\n\nL2 HARD LIMIT: SESSION.md is %d KB. Before other work, move closed arcs to the archive with /memory rotate. Never cut active state.' $((bytes / 1000))
-  elif [[ "${L2_SOFT_BYTES:-0}" -gt 0 && "$bytes" -ge "${L2_SOFT_BYTES:-0}" ]]; then
-    printf '\n\nL2 SOFT LIMIT: SESSION.md is %d KB. At the next pause, move closed arcs to the archive.' $((bytes / 1000))
-  fi
-}
-
 sync_notes() {
   # What an agent must know about sync: a storage that is down, a conflict to merge.
   local pd=$1 f st addr rest
@@ -311,7 +287,6 @@ sync_notes() {
     while IFS=$'\t' read -r k here; do
       case "$k" in
         unrouted) printf '\n\nSYNC: the memory of this project goes to no storage: %s has no [project %s] rule, and the general rule is none. Tell the user: add that section with default = <address>, or with default = none to keep this project on this machine and end this note.' "$conf" "$key" ;;
-        session) printf '\n\nSYNC: this project is on SESSION.md, which the memory hub %s does not hold: nothing of it is there. Tell the user: memory-3layer core init moves the project to CORE.md, which is synced.' "$here" ;;
       esac
     done < <(MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" \
                bash "$SELF_DIR/memory-sync.sh" notes "$key" 2>/dev/null </dev/null)
@@ -471,6 +446,7 @@ The text goes on stdin as a quoted heredoc. In echo "..." the shell runs \`...\`
 Journals are written only through these commands. Keep next current as you work: a compaction comes without a warning, and what is not in the journal by then is left to the summary. note is what was done and learned, decision is a choice and why, next is only the step ahead (the index shows its start). A checkpoint is the state of the whole task, which then stands for the older records in task show: write it when told one is due, and when the task is handed over (the session is ending, a stage is done). Files a task needs beyond this session go in the directory task files prints. Before opening a task, look at the active ones: work that continues one is logged to it. Close a task in the session where its work ends, after what must outlive it has moved into CORE.md: one left open for later is rarely closed. A task whose goal has changed is closed with what was done, and a new one opened. The first line of the result given to close is what later sessions see in the list of closed tasks: one sentence on what now exists or is known.
 $pd/CORE.md is yours to edit freely: live extracts worth keeping, with the most important in its # Brief block. A pitfall, a decision or a fact about the project goes there when you learn it, not when the task closes: a long task may never close. Never write a secret value into memory; write secret://<name>.
 TEXT
+  [[ -f "$pd/CORE.md" ]] || printf '%s/CORE.md does not exist yet: create it when there is something worth keeping, with a # Brief heading first, for what every session must know.\n' "$pd"
 }
 
 context_core() {
@@ -484,7 +460,6 @@ context_core() {
 Project: $(project_key)"
   [[ "$part" == project ]] || tail+=$(identity_text)$'\n'
   tail+=$(scope_text)
-  [[ -f "$pd/project.md" ]] && tail+=$'\n'"Project notes: $pd/project.md. Read them before your first response."$'\n'
   tail+=$'\n'$(core_rules "$pd")
   if compgen -G "$pd/imported/*/*.md" >/dev/null; then
     tail+=$'\n\n'"Notes imported from a harness are in $pd/imported/. They are not reviewed: read them when relevant, verify them, and move what still holds into CORE.md."
@@ -532,37 +507,10 @@ context_subagent() {
 
 context_text() {
   # context_text <session> <part: all|project|identity|subagent> <source>
-  local pd id first session=${1:-} part=${2:-all} source=${3:-}
+  local session=${1:-} part=${2:-all} source=${3:-}
   if [[ "$part" == identity ]]; then context_identity; return; fi
   if [[ "$part" == subagent ]]; then context_subagent; return; fi
-  pd=$(project_dir); id=$(identity_file); first=$id
-  if [[ -n "${MEMORY_3LAYER_IDENTITY:-}" ]]; then
-    first=$(identity_notice "$id")
-    [[ "$MEMORY_3LAYER_IDENTITY" != /* || ! -f "$MEMORY_3LAYER_IDENTITY" ]] || first+=" Read that file."
-  fi
-  if [[ -f "$pd/CORE.md" || -d "$pd/_tasks" ]]; then
-    context_core "$pd" "$id" "$session" "$part" "$source"
-    return
-  fi
-  # With the profile given as a part of its own, the list starts at SESSION.md.
-  first="- $first"$'\n'; [[ "$part" != project ]] || first=""
-  cat <<TEXT
-MEMORY-3LAYER ACTIVE. Anything that must survive a new machine or a different agent goes here, not into this harness's own memory, if it has one.
-
-Before your first response, read if they exist:
-$first- $pd/SESSION.md (working state, treat as authoritative)
-- $pd/project.md
-
-Client: $SELF_DIR/memory-3layer. Rules for where a fact belongs: the memory protocol, in CLAUDE.md or the protocol skill.
-
-Keep SESSION.md current as you work: decisions with rationale, last action, next step, and a fresh last_updated. Never write a secret value into memory; write secret://<name>.
-TEXT
-  if compgen -G "$pd/imported/*/*.md" >/dev/null; then
-    printf '\nNotes imported from a harness are in %s/imported/. They are not reviewed: read them when relevant, verify them, and move what still holds into CORE.md.\n' "$pd"
-  fi
-  scope_text
-  session_notes "$pd/SESSION.md"
-  sync_notes "$pd"
+  context_core "$(project_dir)" "$(identity_file)" "$session" "$part" "$source"
 }
 
 last_turns() {
@@ -710,11 +658,6 @@ cmd_precompact() {
   [[ "$input" =~ \"trigger\"[[:space:]]*:[[:space:]]*\"([a-z]+)\" ]] && trigger=${BASH_REMATCH[1]}
   [[ "$input" =~ \"transcript_path\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && tp=${BASH_REMATCH[1]}
   pd=$(project_dir)
-  if [[ ! -f "$pd/CORE.md" && ! -d "$pd/_tasks" ]]; then
-    printf 'Instructions for this summary, from memory-3layer. The working state of this project is kept in %s. In the summary keep, as they are: the goal, the last action and the next step, each decision with its reason, changes made outside the repository, open questions and blockers, and the last user requests. Say that this file is to be read first and then brought up to date from the summary.\n' "$pd/SESSION.md"
-    hook_log PreCompact ok "$sid" "trigger=${trigger:-unknown} format=session"
-    return 0
-  fi
   bf="$STATE_DIR/bindings/$sid"
   if [[ -n "$sid" && -f "$bf" ]]; then
     IFS=$'\t' read -r k slug < "$bf"
@@ -893,66 +836,6 @@ cmd_install_cli() {
   case ":$PATH:" in *":$dir:"*) ;; *) printf '%s is not on PATH: add it in your shell profile\n' "$dir" ;; esac
 }
 
-cmd_migrate() {
-  # migrate <harness> [--apply]: copy data of an older version out of a harness's
-  # directory. The source is never changed, and this is safe to repeat until the
-  # switch: a destination that is newer than its source is left alone. When several
-  # old folders map to one project, the newest file takes the name and a different
-  # older one is kept under superseded/<old folder>/.
-  local harness=${1:-} apply=0 adapter rows
-  [[ -n "$harness" ]] || die "usage: migrate <harness> [--apply]"
-  [[ "${2:-}" == --apply ]] && apply=1
-  [[ "$harness" =~ ^[a-z0-9-]+$ ]] || die "bad harness name '$harness'"
-  adapter="$(cd "$SELF_DIR/.." && pwd)/harness/$harness/import-memory"
-  [[ -x "$adapter" ]] || die "no adapter for '$harness'"
-  rows=$("$adapter" --legacy) || die "the $harness adapter failed"
-  local stamp dir label kind file key dest name copied=0 same=0 kept=0 dup=0 old=0 secret=0 unknown=0
-  local -A winner=()
-  while IFS=$'\t' read -r stamp dir label kind file; do
-    [[ -n "$file" ]] || continue
-    name=${file##*/}
-    case "$kind" in
-      identity) dest=$(identity_file) ;;
-      config) dest=$CONFIG_FILE ;;
-      *)
-        if [[ "$dir" == - ]]; then
-          if key=$(alias_for "$label"); then :; else
-            key="$UNASSIGNED/$label"; unknown=$((unknown + 1))
-          fi
-        else
-          key=$(project_key "$dir")
-        fi
-        dest="$HOME_DIR/projects/$key/$name" ;;
-    esac
-    if ! bash "$SELF_DIR/memory-secrets.sh" scan "$file" >/dev/null; then
-      [[ "$kind" == config ]] || { printf 'SECRET, skipped  %s\n' "$file"; secret=$((secret + 1)); continue; }
-    fi
-    if [[ -n "${winner[$dest]:-}" ]]; then
-      if cmp -s "$file" "${winner[$dest]}"; then
-        dup=$((dup + 1)); printf 'duplicate        %s (same as the newer copy)\n' "$file"; continue
-      fi
-      dest="${dest%/*}/superseded/$label/$name"; old=$((old + 1))
-      printf 'older variant    %s -> %s\n' "$file" "${dest#"$HOME_DIR"/}"
-    else
-      winner[$dest]=$file
-    fi
-    if [[ -f "$dest" ]] && cmp -s "$file" "$dest"; then
-      same=$((same + 1)); continue
-    fi
-    if [[ -f "$dest" && "$dest" -nt "$file" ]]; then
-      printf 'kept newer       %s\n' "$dest"; kept=$((kept + 1)); continue
-    fi
-    copied=$((copied + 1))
-    if [[ $apply -eq 1 ]]; then
-      mkdir -p "${dest%/*}" && cp -p "$file" "$dest" || die "cannot write $dest"
-    fi
-  done < <(while IFS=$'\t' read -r dir label kind file; do
-      [[ -n "$file" ]] && printf '%s\t%s\t%s\t%s\t%s\n' "$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file")" "$dir" "$label" "$kind" "$file"
-    done <<< "$rows" | sort -rn)
-  printf '\n%s: %d to copy, %d already there, %d kept newer, %d duplicates, %d older variants, %d with secrets, %d files in %s\n' "$harness" "$copied" "$same" "$kept" "$dup" "$old" "$secret" "$unknown" "projects/$UNASSIGNED"
-  [[ $apply -eq 1 ]] || printf 'Nothing was changed. Add --apply to copy.\n'
-}
-
 alias_for() {
   # The key a person assigned to an old folder, if any.
   [[ -f "$HOME_DIR/aliases.tsv" ]] || return 1
@@ -1009,7 +892,7 @@ move_rule() {
 
 cmd_assign() {
   # assign <old folder> <key>: give an unattributed folder its project, and remember
-  # that so a repeated migrate or import follows it.
+  # that so a repeated import follows it.
   [[ $# -eq 2 ]] || die "usage: assign <old folder> <key>"
   local label=$1 key=$2 res
   [[ "$label" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad folder name '$label'"
@@ -1070,7 +953,7 @@ cmd_unpin() {
 cmd_projects() {
   # Keys that have memory. A key is also the repo's address, for cloning on a new machine.
   [[ -d "$HOME_DIR/projects" ]] || return 0
-  find "$HOME_DIR/projects" -type f \( -name 'SESSION.md' -o -name 'CORE.md' -o -name 'project.md' -o -path '*/imported/*' -o -path '*/_tasks/*' \) \
+  find "$HOME_DIR/projects" -type f \( -name 'CORE.md' -o -path '*/imported/*' -o -path '*/_tasks/*' \) \
     | grep -vE '/superseded/' \
     | sed "s#^$HOME_DIR/projects/##" | sed -E -e 's#/imported/.*##' -e t -e 's#/_tasks/.*##' -e t -e 's#/[^/]+$##' | sort -u | scope_keys
 }
@@ -1418,7 +1301,6 @@ memory-3layer — agent memory that belongs to no harness
   sync init <address> | status | check | route [key]
                                                 set the default storage, see state, test access, see routing
   install-cli [dir]                             make memory-3layer work in a terminal (~/.local/bin)
-  migrate <harness> [--apply]                   copy data of an older version; plan only by default
   import <harness> [--apply]                    copy a harness's own memory here; plan only by default
   pin <key> [dir] / unpin [dir]                 fix a project's key, or go back to remote, then path
   rekey <old key> <new key>                     move memory after a remote changed
@@ -1434,7 +1316,7 @@ memory-3layer — agent memory that belongs to no harness
   hub init|upgrade <clone dir> | add <name> <remote> --login <login> | contact rm <clone dir> <login>   memory hubs: docs/hub.md
   task open|log|resume|show|files|list|close|redact   task journals; open, log and close take text on stdin: docs/tasks.md
   state                                         active and recently closed tasks (same as task list)
-  core init | stash <title> | brief [--all]     CORE.md: put a project on it, archive a part, see the brief
+  core stash <title> | brief [--all]            CORE.md: archive a part, see the brief
 USAGE
 }
 
@@ -1472,12 +1354,6 @@ case "$cmd" in
     MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-sync.sh" "$@" ;;
   hub) MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-hub.sh" "$@" ;;
   install-cli) cmd_install_cli "$@" ;;
-  migrate)
-    if (( BASH_VERSINFO[0] < 4 )); then
-      b=$(bash4) || die "migrate needs bash 4 or newer. On macOS: brew install bash"
-      exec "$b" "${BASH_SOURCE[0]}" migrate "$@"
-    fi
-    cmd_migrate "$@" ;;
   import) cmd_import "$@" ;;
   pin) cmd_pin "$@" ;;
   unpin) cmd_unpin "$@" ;;

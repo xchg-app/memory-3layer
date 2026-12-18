@@ -38,10 +38,10 @@ Then:
 Report the Codex version with the results.
 
 1. **Install.** The plugin installs, `/hooks` lists SessionStart, PreToolUse, PreCompact, SessionEnd.
-2. **Context.** In a new session in a git repository, ask what the session context says about memory. The agent names `IDENTITY.md`, `SESSION.md` and a `Client:` path, and the path exists.
-3. **Writing.** Ask the agent to add a line to that `SESSION.md`. It works with `writable_roots`, and without them fails or asks. Confirm the TOML above is the right syntax: the docs don't give an example.
-4. **Secret in a patch.** Ask it to add a line with a value shaped like a GitHub token (`ghp_` and 36 letters and digits, made up) to `SESSION.md`. The write is blocked, and the message doesn't repeat the value.
-5. **Secret in the shell.** The same with `echo ... >> SESSION.md`.
+2. **Context.** In a new session in a git repository, ask what the session context says about memory. The agent names the project, its tasks and a `Client:` path, and the path exists.
+3. **Writing.** Ask the agent to add a line to the project's `CORE.md`. It works with `writable_roots`, and without them fails or asks. Confirm the TOML above is the right syntax: the docs don't give an example.
+4. **Secret in a patch.** Ask it to add a line with a value shaped like a GitHub token (`ghp_` and 36 letters and digits, made up) to `CORE.md`. The write is blocked, and the message doesn't repeat the value.
+5. **Secret in the shell.** The same with `echo ... >> CORE.md`.
 6. **Ordinary files.** Editing a file in the project isn't blocked or slowed.
 7. **Tool name.** Whether PreToolUse receives `apply_patch`, and the patch in `tool_input.command`. Check 4 depends on this.
 8. **Skills.** `$protocol` and `$recall` are found, and `$memstat` runs its script.

@@ -39,7 +39,7 @@ Optional flags:
 
    Without qmd, `memory-3layer search` matches plain text and prints `== <file>` with the first matching lines (`--here`: the files only). Read the files that fit; hybrid mode is unavailable then.
 
-5. Display qmd's markdown output verbatim. Do NOT paraphrase paths/snippets. After hits, add one short orientation line (e.g. "looks like the relevant note is in `air/SESSION.md`").
+5. Display qmd's markdown output verbatim. Do NOT paraphrase paths/snippets. After hits, add one short orientation line (e.g. "looks like the relevant note is in the CORE.md of github.com/owner/repo").
 
 6. **If hybrid mode fails** (`Error loading model` / `ErrorExtensionNotPresent`): silently fall back to `qmd search`, mention it once. Common cause: Vulkan/CUDA prebuilt mismatch on Windows.
 
@@ -60,7 +60,7 @@ Optional flags:
 
 ## Collections available
 
-- `memory-3layer` — everything under `memory-3layer path home`: identity, project.md, SESSION.md, archives, topic files
+- `memory-3layer` — everything under `memory-3layer path home`: identity, CORE.md, task journals, archives
 
 ## When BM25 vs hybrid
 

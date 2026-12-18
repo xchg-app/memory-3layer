@@ -20,7 +20,7 @@ The split:
 ## Files
 
     projects/<key>/
-      CORE.md                        replaces SESSION.md
+      CORE.md                        what is known about the project
       CORE.archive.YYYY-MM.md        parts moved out of CORE.md, search only
       _tasks/<slug>.md               active and blocked tasks
       _tasks/<slug>.files/           files the task needs beyond the session, written freely
@@ -179,20 +179,19 @@ A search that finds nothing now says so in words, where it used to print nothing
 
 The layer keys in `storage.conf` and `routing.conf` keep their names: they name a layer, not a file.
 
-Conflicts in a journal don't use "newer wins", which would lose records. Both sides' records are joined and sorted by id. `CORE.md` conflicts work like `SESSION.md` today.
+Conflicts in a journal don't use "newer wins", which would lose records. Both sides' records are joined and sorted by id. `CORE.md` conflicts go by "newer wins", the losing copy kept in `superseded/`.
 
 A machine that still has a closed task's journal can bring it back, and the task shows as active next to its archive. This happened during a move to a new PC: a closed journal came back six minutes after the close. So sync drops an active journal whose every record is already in the project's archive. Record ids are unique, so this needs no name matching.
 
-## Migration
+## Version 7
 
-`memory-3layer core init` renames this project's `SESSION.md` to `CORE.md` and adds an empty `# Brief`. The agent moves active work into tasks by hand: nothing can tell a task from a note automatically. The client keeps reading `SESSION.md` for a project without `CORE.md`, so projects move one at a time.
+Until 9.0.0 a project without `CORE.md` kept its working state in one `SESSION.md`, and `memory-3layer core init` moved it over; `migrate` copied data of older versions out of a harness's folder. Both are gone: a project starts on `CORE.md` and tasks, and the agent creates `CORE.md` when it has something to keep. `SESSION.archive*` files left in the data stay where they are; search finds them and sync carries them.
 
 ## The experiment
 
 The experiment is published as version 8 from the fork `xchg-app/memory-3layer`, with packages in `xchg-app/memory-3layer-<harness>`. Version 7 stays published and unchanged in `openronin`. If the experiment is accepted there, releases move back.
 
-- **Plugin.** Installed from the fork's package repository: see [migration.md](migration.md#7x-to-80). Only one memory-3layer plugin can be enabled, or hooks run twice. A build from a working copy stands beside it as a local marketplace: `tools/package.sh <harness> <dir> --dev`.
-- **Data.** A project uses tasks and `CORE.md` after `memory-3layer core init`. Other projects keep `SESSION.md`, read as before.
+- **Plugin.** Installed from the fork's package repository. Only one memory-3layer plugin can be enabled, or hooks run twice. A build from a working copy stands beside it as a local marketplace: `tools/package.sh <harness> <dir> --dev`.
 
 ## What decides it
 

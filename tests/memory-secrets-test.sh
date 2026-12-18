@@ -89,33 +89,33 @@ ms adopt "$M/f.md:2" k >/dev/null 2>&1; ok "adopt refuses a private key" $? 2
 gj() { python3 -c 'import json,sys; print(json.dumps({"tool_name":sys.argv[1],"tool_input":json.loads(sys.argv[2])}))' "$1" "$2"; }
 g() { gj "$1" "$2" | ms guard 2>"$T/err"; echo $?; }
 J() { python3 -c 'import json,sys; print(json.dumps(dict(zip(sys.argv[1::2],sys.argv[2::2]))))' "$@"; }
-ok "guard blocks Write to SESSION" "$(g Write "$(J file_path "$M/SESSION.md" content "a $GH")")" 2
+ok "guard blocks Write to CORE.md" "$(g Write "$(J file_path "$M/CORE.md" content "a $GH")")" 2
 if grep -qF "$GH" "$T/err"; then ok "guard message hides the value" leak clean; else ok "guard message hides the value" clean clean; fi
 ok "guard blocks Edit to .claude-docs" "$(g Edit "$(J file_path /r/.claude-docs/g.md new_string "$ANT")")" 2
-ok "guard allows removing a secret" "$(g Edit "$(J file_path "$M/SESSION.md" old_string "$GH" new_string secret://x)")" 0
-ok "guard allows a reference" "$(g Write "$(J file_path "$M/SESSION.md" content 'use secret://db')")" 0
+ok "guard allows removing a secret" "$(g Edit "$(J file_path "$M/CORE.md" old_string "$GH" new_string secret://x)")" 0
+ok "guard allows a reference" "$(g Write "$(J file_path "$M/CORE.md" content 'use secret://db')")" 0
 ok "guard covers the memory home" "$(g Write "$(J file_path "$T/data/projects/a/notes.md" content "$GH")")" 2
 ok "guard ignores non-memory paths" "$(g Write "$(J file_path /r/src/app.env content "$GH")")" 0
-ok "guard blocks Bash redirect to memory" "$(g Bash "$(J command "echo $GH >> $M/SESSION.md")")" 2
-ok "guard allows reading memory" "$(g Bash "$(J command "grep $GH $M/SESSION.md")")" 0
+ok "guard blocks Bash redirect to memory" "$(g Bash "$(J command "echo $GH >> $M/CORE.md")")" 2
+ok "guard allows reading memory" "$(g Bash "$(J command "grep $GH $M/CORE.md")")" 0
 ok "guard allows Bash elsewhere" "$(g Bash "$(J command "echo $GH > /tmp/x")")" 0
 ok "guard ignores a mention in a heredoc" "$(g Bash "$(J command "cat > /tmp/test.sh <<X
-url $GH in $M/SESSION.md
+url $GH in $M/CORE.md
 X")")" 0
 ok "guard scans only what goes to memory" "$(g Bash "$(J command "curl -d '{\"password\":\"Zx9-kLm3-Qw7r\"}' http://h
 echo '# Brief' > r/CORE.md && echo token=$GH > /tmp/x")")" 0
-ok "guard scans a heredoc written to memory" "$(g Bash "$(J command "cat <<X >> $M/SESSION.md
+ok "guard scans a heredoc written to memory" "$(g Bash "$(J command "cat <<X >> $M/CORE.md
 key $GH
 X")")" 2
-ok "guard blocks sed -i on memory" "$(g Bash "$(J command "sed -i s/a/$GH/ $M/SESSION.md")")" 2
-ok "guard blocks tee on memory" "$(g Bash "$(J command "echo $GH | tee -a $M/SESSION.md")")" 2
+ok "guard blocks sed -i on memory" "$(g Bash "$(J command "sed -i s/a/$GH/ $M/CORE.md")")" 2
+ok "guard blocks tee on memory" "$(g Bash "$(J command "echo $GH | tee -a $M/CORE.md")")" 2
 ok "guard blocks an append to any file in the data dir" "$(g Bash "$(J command "echo $GH >> $T/data/projects/a/notes.md")")" 2
 # Approval of the data dir
 dec() { gj "$1" "$2" | ms guard 2>/dev/null | python3 -c 'import json,sys; s=sys.stdin.read(); print(json.loads(s)["hookSpecificOutput"]["permissionDecision"] if s.strip() else "none")'; }
 mkdir -p "$T/data/p" "$T/outside"; ln -s "$T/outside" "$T/data/link"
-ok "allow: Write in data" "$(dec Write "$(J file_path "$T/data/p/SESSION.md" content ok)")" allow
-ok "allow: Read in data" "$(dec Read "$(J file_path "$T/data/p/SESSION.md")")" allow
-ok "allow: Edit in data" "$(dec Edit "$(J file_path "$T/data/p/SESSION.md" new_string ok)")" allow
+ok "allow: Write in data" "$(dec Write "$(J file_path "$T/data/p/CORE.md" content ok)")" allow
+ok "allow: Read in data" "$(dec Read "$(J file_path "$T/data/p/CORE.md")")" allow
+ok "allow: Edit in data" "$(dec Edit "$(J file_path "$T/data/p/CORE.md" new_string ok)")" allow
 ok "no allow: outside" "$(dec Write "$(J file_path "$T/other/x.md" content ok)")" none
 ok "no allow: dot-dot escape" "$(dec Write "$(J file_path "$T/data/../outside/x.md" content ok)")" none
 ok "no allow: symlink escape" "$(dec Write "$(J file_path "$T/data/link/x.md" content ok)")" none
@@ -124,7 +124,7 @@ ok "no allow: secret store" "$(dec Read "$(J file_path "$T/store/gh-token")")" n
 ok "no allow: Bash" "$(dec Bash "$(J command 'echo ok')")" none
 ok "guard fails open on bad JSON" "$(echo 'not json' | ms guard 2>/dev/null; echo $?)" 0
 
-ok "guard catches an appending redirect" "$(g Bash "$(J command "echo $ANT >> /r/SESSION.md")")" 2
+ok "guard catches an appending redirect" "$(g Bash "$(J command "echo $ANT >> /r/CORE.md")")" 2
 # A session given another profile keeps out of the owner's.
 ID="$T/data/identity/IDENTITY.md"; mkdir -p "$T/data/identity"; echo me > "$ID"; echo team > "$T/team.md"
 gq() { gj "$1" "$2" | ms guard >/dev/null 2>&1; echo $?; }

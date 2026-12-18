@@ -18,8 +18,8 @@ The user configures storages. Sync runs against every storage in use.
 |---|---|---|
 | L0 (`IDENTITY.md`) | globally only | one per user, belongs to no project |
 | `project.md`, imported notes (the `project` layer) | by layer, by project | |
-| `CORE.md` and the task journals in `_tasks/`; `SESSION.md` in a project still on it (the `session` layer) | by layer, by project | |
-| Closed tasks in `_tasks/archive/`, `CORE.archive.*`, `SESSION.archive.*` (the `archive` layer) | by layer, by project | defaults to the storage of the `session` layer |
+| `CORE.md` and the task journals in `_tasks/` (the `session` layer) | by layer, by project | |
+| Closed tasks in `_tasks/archive/`, `CORE.archive.*`, and `SESSION.archive.*` left by version 7 (the `archive` layer) | by layer, by project | defaults to the storage of the `session` layer |
 
 What a repository itself holds (`CLAUDE.md`, `.claude-docs/`) is not memory and is not synced: it travels with the code.
 
@@ -129,10 +129,10 @@ A session can write while a sync runs. A write made after the sync copied the fi
 
 ## Conflicts
 
-One repo has one L2, so two machines can change the same `SESSION.md`.
+Two machines can change the same `CORE.md`.
 
 - Git merges changes in different parts of a file.
-- If it can't, the newer version by `last_updated` keeps the name, and the other goes to `superseded/conflict-<host>/SESSION.md`. Nothing is lost.
+- If it can't, the newer version by `last_updated` keeps the name, and the other goes to `superseded/conflict-<host>/CORE.md`. Nothing is lost.
 - The agent is told at session start that a superseded version exists, and merges it with the user.
 
-Archives are append-only in practice and rarely conflict. The same rule applies to them, `project.md`, and `IDENTITY.md`.
+Archives are append-only in practice and rarely conflict. The same rule applies to them and to `IDENTITY.md`. Task journals are joined record by record instead.

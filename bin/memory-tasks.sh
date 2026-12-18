@@ -709,40 +709,11 @@ cmd_context() {
 cmd_core() {
   local sub=${1:-}; [[ $# -gt 0 ]] && shift
   case "$sub" in
-    init) core_init "$@" ;;
     stash) core_stash "$@" ;;
     log) core_log ;;
     brief) brief "$@" ;;
-    *) die "usage: core init | stash <title> | brief [--all]" ;;
+    *) die "usage: core stash <title> | brief [--all]" ;;
   esac
-}
-
-core_init() {
-  # Put this project on the new format: SESSION.md becomes CORE.md, with an empty brief.
-  local session="$PD/SESSION.md" tmp
-  [[ ! -e "$CORE" ]] || die "$CORE already exists"
-  mkdir -p "$PD"
-  tmp=$(mktemp) || die "cannot write"
-  local block='# Brief
-<!-- Goes into the context of every session. Only what would make an agent go wrong without it. Save tokens. -->
-'
-  if [[ -s "$session" ]]; then
-    b="$block" awk 'BEGIN { b = ENVIRON["b"] }
-      NR == 1 && $0 == "---" { fm = 1; print; next }
-      fm { print; if ($0 == "---") { fm = 0; print ""; print b } ; next }
-      !done_ && !fm && NR == 1 { print b; done_ = 1 }
-      { print }' "$session" > "$tmp"
-    # SESSION.md goes only after its content is in place
-    [[ -s "$tmp" ]] || { rm -f "$tmp"; die "cannot convert $session, it is left as it was"; }
-    cat "$tmp" > "$CORE" && cmp -s "$tmp" "$CORE" || { rm -f "$CORE" "$tmp"; die "cannot write $CORE, $session is left as it was"; }
-    rm -f "$session"
-    printf 'moved %s to %s. Fill in # Brief and move active work into tasks.\n' "$session" "$CORE"
-  else
-    { printf -- '---\ntags: [memory/l2, core]\n---\n\n%s\n' "$block"; } > "$CORE"
-    rm -f "$session"   # an empty one holds nothing to move
-    printf 'created %s\n' "$CORE"
-  fi
-  rm -f "$tmp"
 }
 
 core_stash() {

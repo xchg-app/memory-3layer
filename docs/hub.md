@@ -51,7 +51,7 @@ A key of the form `local/<path>` belongs to one machine. The client does not sen
       CORE.md                             knowledge about the project, current state
       CORE.log.YYYY-MM.md                 its changes with the code revision
       CORE.archive.YYYY-MM.md             parts moved out of CORE.md
-      SESSION.archive*.md                 archives of the older format, kept by a project moved to CORE.md
+      SESSION.archive*.md                 archives left by version 7
       _tasks/<slug>.md                    open task journals
       _tasks/<slug>.files/                files a task needs beyond a session
       _tasks/archive/YYYY-MM/<slug>.md    closed journals, with their .files/

@@ -2,10 +2,10 @@
 
 ## Requirements
 
-- bash 4 or newer, and git. macOS ships bash 3.2, so run `brew install bash` there. The client finds Homebrew's bash by itself. Without it, sync and `migrate` refuse to run and the session context says so.
-- python3, for the secret guard and for `migrate` and `import`. Without it the guard lets writes through.
+- bash 4 or newer, and git. macOS ships bash 3.2, so run `brew install bash` there. The client finds Homebrew's bash by itself. Without it, sync refuses to run and the session context says so.
+- python3, for the secret guard and for `import`. Without it the guard lets writes through.
 
-Tests run on Linux and macOS. Daily use is on Linux and WSL2.
+It is used and tested on Linux and WSL2. Version 8 has not been checked on macOS.
 
 ## Claude Code plugin
 
@@ -14,7 +14,7 @@ Tests run on Linux and macOS. Daily use is on Linux and WSL2.
 /plugin install memory-3layer@memory-3layer
 ```
 
-If the marketplace `memory-3layer` is already added from `openronin/memory-3layer-claude-code` (version 7), remove it first: the name is the same. See [docs/migration.md](docs/migration.md).
+If the marketplace `memory-3layer` is already added from `openronin/memory-3layer-claude-code` (version 7), remove it first, since the name is the same: `claude plugin marketplace remove memory-3layer`.
 
 Restart the session. Inside Claude Code `memory-3layer` is on `PATH`. For your own terminal, ask the agent to run `memory-3layer install-cli`: it links `~/.local/bin/memory-3layer` to a shim that runs whichever memory-3layer plugin is enabled, and keeps working after updates. The same shim serves other plugins' commands: `ln -s claude-plugin-shim ~/.local/bin/<command>`.
 
@@ -47,7 +47,7 @@ For a machine without the plugin system. It copies files into `~/.claude` (or `$
 ./install.sh
 ```
 
-Changed files are saved as `.bak-<timestamp>`. Your identity, project memory and config are never overwritten. An existing `settings.json` is never edited: merge the hooks from `settings.snippet.json` by hand. The installer stops if an older version's data hasn't been moved: see [docs/migration.md](docs/migration.md).
+Changed files are saved as `.bak-<timestamp>`. Your identity, project memory and config are never overwritten. An existing `settings.json` is never edited: merge the hooks from `settings.snippet.json` by hand.
 
 ## First steps
 
@@ -60,7 +60,8 @@ Changed files are saved as `.bak-<timestamp>`. Your identity, project memory and
    ```
 
    Separate storages for work and personal projects: [docs/sync.md](docs/sync.md).
-3. **Put a project on task journals.** In the repository, ask the agent to run `memory-3layer core init`. It creates `CORE.md` for this project, or renames the project's `SESSION.md` into it. A project without `CORE.md` keeps its working state in `SESSION.md`, as in version 7. Nothing is written into the repository.
+
+Projects need no setup: in a new one the agent starts keeping tasks right away and creates `CORE.md` when it has something to keep. Nothing is written into the repository.
 
 ## New machine
 
@@ -103,20 +104,11 @@ The session-start hook refreshes the text index at most every 6 hours. Vectors a
 | `HOOK_LOG_BYTES` | 1000000 | size at which the journal of hook runs (`memory-3layer hooks`) is cut to its newer half |
 | `MEMORY_3LAYER_STDIN_WAIT` | 10 | seconds `task open`, `log` and `close` wait for text on stdin |
 
-For projects still on `SESSION.md`:
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `L2_SOFT_BYTES` | 40000 | suggest rotating `SESSION.md`; 0 turns it off |
-| `L2_HARD_BYTES` | 80000 | ask to rotate before continuing; 0 turns it off |
-| `L2_KEEP_ARCS` | 2 | closed arcs that `/memory rotate` leaves in place |
-| `L2_ARCHIVE_BY_MONTH` | 1 | one archive per month; 0 means a single file |
-
 `memory-3layer path` prints where each thing lives. The data directory also opens as an [Obsidian](https://obsidian.md/) vault: files use YAML frontmatter and tags such as `memory/l2`.
 
 ## Troubleshooting
 
 - **`node: not found` from qmd with nvm.** Agent shells don't read `~/.bashrc`. Link the binaries somewhere on `PATH`: `ln -sf "$NVM_BIN/node" ~/.local/bin/node`, and the same for `npm`.
 - **Sync does nothing.** `memory-3layer sync status` shows each storage and `memory-3layer sync check` says what to fix. A new project isn't synced if the global rule is `none`: `memory-3layer sync route <key>` shows where it goes.
-- **Hooks run twice.** Files from a manual install are still wired up alongside the plugin: see [docs/migration.md](docs/migration.md).
+- **Hooks run twice.** Hooks from a manual install are still in `~/.claude/settings.json` beside the plugin: remove the memory-3layer entries there.
 - **Memory is empty after a remote changed.** The key changed with it: `memory-3layer rekey <old> <new>`.

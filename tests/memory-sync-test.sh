@@ -35,7 +35,7 @@ case "$(on a context </dev/null)" in *[Ss]ync*) r=y ;; *) r=n ;; esac; ok "no st
 # --- first push, second machine starts empty ---
 S=$(bare main)
 mk a identity/IDENTITY.md "me"
-mk a "$K/SESSION.md" "$(session 2026-01-01T00:00:00Z 'from a')"
+mk a "$K/CORE.md" "$(session 2026-01-01T00:00:00Z 'from a')"
 mk a "$K/project.md" "facts"
 mk a "$K/SESSION.archive.2026-01.md" "old"
 mk a "$K/imported/claude-code/note.md" "native"
@@ -47,7 +47,7 @@ ok "storage holds the file" "$(git -C "$S" show main:$K/project.md)" facts
 on b sync init "$S" >/dev/null
 on b sync --quiet
 ok "empty machine gets identity" "$(rd b identity/IDENTITY.md)" me
-ok "empty machine gets L2" "$(rd b "$K/SESSION.md" | tail -1)" "from a"
+ok "empty machine gets L2" "$(rd b "$K/CORE.md" | tail -1)" "from a"
 ok "empty machine gets archive" "$(rd b "$K/SESSION.archive.2026-01.md")" old
 ok "empty machine gets imported" "$(rd b "$K/imported/claude-code/note.md")" native
 on b sync --quiet
@@ -81,14 +81,14 @@ sed -i.bak 's/one/ONE/' "$(data a)/$K/notes.md"; rm "$(data a)/$K/notes.md.bak";
 on a sync --quiet; on b sync --quiet; on a sync --quiet
 ok "git merges different parts" "$(sed -n '1p;7p' "$(data a)/$K/notes.md" | tr '\n' ' ')" "ONE SEVEN "
 ok "merge reaches both" "$(md5sum < "$(data a)/$K/notes.md")" "$(md5sum < "$(data b)/$K/notes.md")"
-session 2026-03-01T00:00:00Z 'newer from a' > "$(data a)/$K/SESSION.md"
-session 2026-02-01T00:00:00Z 'older from b' > "$(data b)/$K/SESSION.md"
+session 2026-03-01T00:00:00Z 'newer from a' > "$(data a)/$K/CORE.md"
+session 2026-02-01T00:00:00Z 'older from b' > "$(data b)/$K/CORE.md"
 on a sync --quiet; on b sync --quiet; on a sync --quiet
-ok "conflict: newer keeps the name" "$(rd b "$K/SESSION.md" | tail -1)" "newer from a"
-ok "conflict: same on the other machine" "$(rd a "$K/SESSION.md" | tail -1)" "newer from a"
-L=$(find "$(data a)/$K/superseded" -name SESSION.md)
+ok "conflict: newer keeps the name" "$(rd b "$K/CORE.md" | tail -1)" "newer from a"
+ok "conflict: same on the other machine" "$(rd a "$K/CORE.md" | tail -1)" "newer from a"
+L=$(find "$(data a)/$K/superseded" -name CORE.md)
 ok "conflict: older version kept" "$(tail -1 "$L")" "older from b"
-case "$L" in */superseded/conflict-*/SESSION.md) r=y ;; *) r="$L" ;; esac; ok "conflict: kept under superseded" "$r" y
+case "$L" in */superseded/conflict-*/CORE.md) r=y ;; *) r="$L" ;; esac; ok "conflict: kept under superseded" "$r" y
 case "$(cd "$T" && mkdir -p r && git -C r init -q 2>/dev/null; git -C r remote add origin git@github.com:o/r.git 2>/dev/null; cd r && HOME="$T/a" bash "$BIN" context </dev/null)" in
   *"superseded"*) r=y ;; *) r=n ;; esac; ok "conflict: context tells the agent" $r y
 
@@ -107,9 +107,9 @@ P=$(bare personal); W=$(bare work); A=$(bare arch)
 K2=projects/gitlab.example.com/t/app
 K3=projects/github.com/o/local-only
 mk e identity/IDENTITY.md me
-mk e "$K/SESSION.md" s1; mk e "$K/SESSION.archive.1.md" a1; mk e "$K/project.md" p1
-mk e "$K2/SESSION.md" s2; mk e "$K2/SESSION.archive.1.md" a2; mk e "$K2/project.md" p2
-mk e "$K3/SESSION.md" s3
+mk e "$K/CORE.md" s1; mk e "$K/SESSION.archive.1.md" a1; mk e "$K/project.md" p1
+mk e "$K2/CORE.md" s2; mk e "$K2/SESSION.archive.1.md" a2; mk e "$K2/project.md" p2
+mk e "$K3/CORE.md" s3
 mkdir -p "$(dirname "$(conf e)")"
 cat > "$(conf e)" <<X
 default = $P
@@ -122,15 +122,15 @@ X
 on e sync --quiet; ok "several storages succeed" $? 0
 has() { if git -C "$1" cat-file -e "main:$2" 2>/dev/null; then echo 0; else echo 1; fi; }
 ok "default takes identity" "$(has "$P" identity/IDENTITY.md)" 0
-ok "default takes L2" "$(has "$P" "$K/SESSION.md")" 0
+ok "default takes L2" "$(has "$P" "$K/CORE.md")" 0
 ok "layer rule moves an archive" "$(has "$A" "$K/SESSION.archive.1.md")" 0
 ok "archive left the default" "$(has "$P" "$K/SESSION.archive.1.md")" 1
-ok "project goes to its storage" "$(has "$W" "$K2/SESSION.md")" 0
+ok "project goes to its storage" "$(has "$W" "$K2/CORE.md")" 0
 ok "project beats a layer rule" "$(has "$W" "$K2/SESSION.archive.1.md")" 0
-ok "work data not in default" "$(has "$P" "$K2/SESSION.md")" 1
+ok "work data not in default" "$(has "$P" "$K2/CORE.md")" 1
 ok "work data not in layer storage" "$(has "$A" "$K2/SESSION.archive.1.md")" 1
-ok "none stays local: default" "$(has "$P" "$K3/SESSION.md")" 1
-ok "none file still on disk" "$(rd e "$K3/SESSION.md")" s3
+ok "none stays local: default" "$(has "$P" "$K3/CORE.md")" 1
+ok "none file still on disk" "$(rd e "$K3/CORE.md")" s3
 ok "route: project" "$(on e sync route gitlab.example.com/t/app | sed -n 3p | awk '{print $2}')" "$W"
 ok "route: identity is global" "$(on e sync route x/y/z | sed -n 1p | awk '{print $2}')" "$P"
 
@@ -139,10 +139,10 @@ cat >> "$(conf e)" <<X
 [project github.com/o/r]
 session = $W
 X
-mk e "$K/SESSION.md" s1b; on e sync --quiet
-ok "project + layer wins" "$(git -C "$W" show main:$K/SESSION.md)" s1b
+mk e "$K/CORE.md" s1b; on e sync --quiet
+ok "project + layer wins" "$(git -C "$W" show main:$K/CORE.md)" s1b
 case "$(on e sync status)" in *"routed elsewhere"*) r=y ;; *) r=n ;; esac; ok "status warns about the old storage" $r y
-ok "old storage keeps it, no deletion" "$(has "$P" "$K/SESSION.md")" 0
+ok "old storage keeps it, no deletion" "$(has "$P" "$K/CORE.md")" 0
 
 # A new machine uses the work storage, but has no rule for one of its projects yet.
 mkdir -p "$T/nr"; mkdir -p "$(dirname "$(conf nr)")"
@@ -161,16 +161,16 @@ mkdir -p "$T/g" "$T/h"
 mk g routing.conf "default = $S3
 [project gitlab.example.com/t/app]
 default = $W3"
-mk g "$K2/SESSION.md" w1; mk g "$K/project.md" p1
+mk g "$K2/CORE.md" w1; mk g "$K/project.md" p1
 mkdir -p "$(dirname "$(conf g)")"; printf 'default = %s\n' "$S3" > "$(conf g)"
 on g sync --quiet
 ok "routing goes to the default storage" "$(has "$S3" routing.conf)" 0
 on h sync init "$S3" >/dev/null; on h sync --quiet
-ok "new machine learns routing and pulls the other storage" "$(rd h "$K2/SESSION.md")" w1
+ok "new machine learns routing and pulls the other storage" "$(rd h "$K2/CORE.md")" w1
 mkdir -p "$T/i"; mkdir -p "$(dirname "$(conf i)")"
 printf 'default = %s\n[project gitlab.example.com/t/app]\ndefault = none\n' "$S3" > "$(conf i)"
 on i sync --quiet
-ok "local rule beats routing" "$(exists i "$K2/SESSION.md")" 1
+ok "local rule beats routing" "$(exists i "$K2/CORE.md")" 1
 
 # --- one storage down doesn't stop the others ---
 mkdir -p "$T/j"; G=$(bare good)
@@ -188,16 +188,16 @@ case "$(cd "$T/r2" && HOME="$T/j" bash "$BIN" context </dev/null)" in *"not foun
 # --- secrets ---
 mkdir -p "$T/k" "$T/l"; X=$(bare secrets)
 FAKE="ghp""_$(printf 'a1B2%.0s' {1..10})"
-mk k "$K/ok.md" "clean"; mk k "$K/SESSION.md" "state 1"
+mk k "$K/ok.md" "clean"; mk k "$K/CORE.md" "state 1"
 on k sync init "$X" >/dev/null; on k sync --quiet
-mk k "$K/SESSION.md" "token $FAKE"; mk k "$K/leak.md" "token $FAKE"; mk k "$K/ok.md" "clean 2"
+mk k "$K/CORE.md" "token $FAKE"; mk k "$K/leak.md" "token $FAKE"; mk k "$K/ok.md" "clean 2"
 out=$(on k sync 2>&1)
 case "$out" in *"$FAKE"*) r=leak ;; *) r=clean ;; esac; ok "output hides the secret" $r clean
 ok "new file with a secret stays local" "$(has "$X" "$K/leak.md")" 1
-case "$(git -C "$X" show main:$K/SESSION.md)" in *"$FAKE"*) r=leak ;; *) r=clean ;; esac; ok "changed file with a secret stays out" $r clean
+case "$(git -C "$X" show main:$K/CORE.md)" in *"$FAKE"*) r=leak ;; *) r=clean ;; esac; ok "changed file with a secret stays out" $r clean
 case "$(git -C "$X" log --all -p)" in *"$FAKE"*) r=leak ;; *) r=clean ;; esac; ok "nothing in storage history" $r clean
 ok "other files still go" "$(git -C "$X" show main:$K/ok.md)" "clean 2"
-ok "local version not overwritten" "$(rd k "$K/SESSION.md")" "token $FAKE"
+ok "local version not overwritten" "$(rd k "$K/CORE.md")" "token $FAKE"
 PW="Pr0d-Pa55-Word"
 on l sync init "https://u:$PW@example.com/x.git" >/dev/null 2>&1; ok "init refuses a password in the address" $? 2
 mkdir -p "$(dirname "$(conf l)")"; printf 'default = https://u:%s@example.com/x.git\n' "$PW" > "$(conf l)"
@@ -621,12 +621,6 @@ case "$(on u2 sync status 2>&1)" in *"left over: projects/$KO"*) x=y ;; *) x=n ;
 # git prints a non-ASCII file name quoted unless told not to.
 mk m1 "$HK/_tasks/t1.files/груз.txt" cargo; on m1 sync --quiet; on m2 sync --quiet
 ok "hub: a non-ASCII file name arrives" "$(rd m2 "$HK/_tasks/t1.files/груз.txt")" cargo
-# A project on SESSION.md routed to a hub: the hub holds none of it.
-printf '\n[project github.com/o/sess]\ndefault = %s\n' "$HB" >> "$(conf m1)"
-mk m1 projects/github.com/o/sess/SESSION.md "$(session 2026-01-01T00:00:00Z s)"; on m1 sync --quiet
-case "$(on m1 sync status 2>&1)" in *"github.com/o/sess is on SESSION.md"*) x=y ;; *) x=n ;; esac; ok "hub: status says a project on SESSION.md is not there" $x y
-repo usess o/sess
-case "$(ctx m1 usess)" in *"SYNC: this project is on SESSION.md"*) x=y ;; *) x=n ;; esac; ok "hub: so does the session start" $x y
 
 echo; [[ $fail -eq 0 ]] && echo "all $n passed" || echo "FAILED"
 exit $fail

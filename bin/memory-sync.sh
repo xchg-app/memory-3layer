@@ -171,7 +171,7 @@ route_path() {
     *) key=${p%/*} ;;
   esac
   case "$name" in
-    SESSION.md|CORE.md) layer=session ;;
+    CORE.md) layer=session ;;
     SESSION.*|CORE.*) layer=archive ;;
     *) layer=project ;;
   esac
@@ -228,7 +228,7 @@ stray() {
 memory_keys() {
   # Keys of the projects that have memory on this machine.
   [[ -d "$DATA/projects" ]] || return 0
-  find "$DATA/projects" -type f \( -name CORE.md -o -name SESSION.md -o -path '*/_tasks/*.md' \) ! -path '*/superseded/*' \
+  find "$DATA/projects" -type f \( -name CORE.md -o -path '*/_tasks/*.md' \) ! -path '*/superseded/*' \
     | sed -e "s#^$DATA/##" | while IFS= read -r p; do path_key "$p"; echo; done | grep -v '^_unassigned' | sort -u
 }
 
@@ -246,8 +246,7 @@ unrouted() {
 hub_local() {
   # hub_local <path in the data dir>: what a hub's layout does not name and so stays on
   # the machine: routing, losing copies of a conflict, what was imported from a harness,
-  # and SESSION.md of the older format. Its archives are sent: a project moved to CORE.md
-  # keeps them, and they would otherwise exist on one machine only.
+  # and a SESSION.md left by version 7, which a hub refuses. Its archives are sent.
   [[ -n "$HUB_LOGIN" ]] || return 1
   case "$1" in
     routing.conf|projects/*/superseded/*|projects/*/imported/*|identity/*superseded/*) return 0 ;;
@@ -1271,12 +1270,6 @@ cmd_status() {
         awk -F'\t' '{ printf "    %s -> %s%s\n", $1, $3, ($4 == "" ? "" : " (here under its old key " $4 ")") }' "$clone.elsewhere"
       fi
     fi
-    if [[ -n "$HUB_LOGIN" ]]; then
-      while IFS= read -r k; do
-        [[ -f "$DATA/projects/$k/SESSION.md" && ! -f "$DATA/projects/$k/CORE.md" && "$(route "$k" session)" == "$addr" ]] || continue
-        printf '  %s is on SESSION.md, which a hub does not hold: nothing of it is here. In that project: memory-3layer core init\n' "$k"
-      done < <(memory_keys)
-    fi
   done
   status_notes
 }
@@ -1307,7 +1300,7 @@ status_notes() {
 
 cmd_notes() {
   # notes <key>: what a session on that project is told about where its memory goes.
-  local key=${1:-} ADDR CLONE BRANCH
+  local key=${1:-}
   [[ -n "$key" ]] || return 0
   load_conf 2>/dev/null
   [[ -n "$(all_stores)" ]] || return 0
@@ -1315,11 +1308,6 @@ cmd_notes() {
     compgen -G "$DATA/projects/$key/*" >/dev/null && printf 'unrouted\n'
     return 0
   fi
-  [[ -f "$DATA/projects/$key/SESSION.md" && ! -f "$DATA/projects/$key/CORE.md" ]] || return 0
-  ADDR=$(route "$key" session); [[ "$ADDR" != none ]] || return 0
-  CLONE="$STORES/$(store_id "$ADDR")"; [[ -d "$CLONE/.git" ]] || return 0
-  BRANCH=$(git -C "$CLONE" symbolic-ref --short HEAD 2>/dev/null || echo main)
-  hub_mode 2>/dev/null && [[ -n "$HUB_LOGIN" ]] && printf 'session\t%s\n' "$ADDR"
   return 0
 }
 

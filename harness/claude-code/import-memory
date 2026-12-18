@@ -123,13 +123,6 @@ def native_rows(memory):
     return rows
 
 
-def legacy_rows(memory):
-    names = sorted(os.listdir(memory))
-    return [("legacy", os.path.join(memory, n)) for n in names
-            if (n.startswith("SESSION") or n == "project.md")
-            and os.path.isfile(os.path.join(memory, n))]
-
-
 def resolve(slug, project):
     cwd = cwd_from_transcripts(project)
     if not cwd or not os.path.isdir(cwd):
@@ -144,13 +137,7 @@ def emit(cwd, label, rows, seen):
             print("\t".join((cwd, label, kind, path)))
 
 
-legacy = "--legacy" in sys.argv
 seen = set()
-if legacy:
-    for kind, path in (("identity", os.path.join(root, "memory", "IDENTITY.md")),
-                       ("config", os.path.join(root, ".memory-config"))):
-        if os.path.isfile(path):
-            emit("-", "account", [(kind, path)], seen)
 
 shared = global_dir()
 if os.path.isdir(projects):
@@ -160,15 +147,15 @@ if os.path.isdir(projects):
         has_memory = os.path.isdir(memory)
         rows = []
         if has_memory:
-            rows = legacy_rows(memory) if legacy else native_rows(memory)
-        cwd = resolve(slug, project) if (rows or not legacy) else "-"
+            rows = native_rows(memory)
+        cwd = resolve(slug, project)
         emit(cwd, slug, rows, seen)
-        if not legacy and cwd != "-":
+        if cwd != "-":
             custom = project_dir_override(cwd)
             if custom and os.path.isdir(custom) and custom != memory:
                 emit(cwd, slug, native_rows(custom), seen)
 
 # A directory set for the whole account mixes all projects, so its files can't be
 # attributed to one. They are reported as having no known project.
-if not legacy and shared and os.path.isdir(shared):
+if shared and os.path.isdir(shared):
     emit("-", "autoMemoryDirectory", native_rows(shared), seen)

@@ -46,7 +46,7 @@ esac
 # Qwen Code auto-loads AGENTS.md where Claude Code loads CLAUDE.md. .claude-docs keeps its
 # name so a repo used by both harnesses shares one L1b.
 if [ "$name" = qwen-code ]; then
-  retarget() { sed -E 's#CLAUDE\.md#AGENTS.md#g; s#Claude Code#Qwen Code#g; s#~/\.claude/\.memory-config#the config file printed by `memory-3layer path config`#g'; }
+  retarget() { sed -E 's#CLAUDE\.md#AGENTS.md#g; s#Claude Code#Qwen Code#g'; }
 else
   retarget() { cat; }
 fi

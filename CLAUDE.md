@@ -23,8 +23,6 @@ Notes written into a repository (`CLAUDE.md`, `.claude-docs/`) lag behind it: no
 
 One repository has one memory, whatever branches a session touches. Inside the repository, write paths relative to its root: the same project can sit elsewhere on another machine.
 
-A project that still has `<home>/projects/<key>/SESSION.md` and no `CORE.md` is on the older format: see [Projects on SESSION.md](#projects-on-sessionmd).
-
 ## On session start
 
 The session-start hook injects `IDENTITY.md`, the task index and the `# Brief` of `CORE.md`. If it did not fire, read `<home>/identity/IDENTITY.md` and `<home>/projects/<key>/CORE.md` yourself before answering.
@@ -83,7 +81,7 @@ Memory can be kept in a memory hub: a git repository shared by a team, where eac
 - **Search before saying no.** A session is shown a small part of memory. Before telling the user that something was not done or is not known, and before working out again what may have been settled, search.
 - **`/recall <query>`** searches memory: the user's own across all projects, and what other members of a hub wrote. Use it for "did we already see this?", a past decision, a pitfall in another project. `--here` limits it to the current project.
 - **`/codemap def|callers|callees|outline <symbol>`** is an on-demand symbol map of the current repository (universal-ctags and ripgrep, no daemon). Use it for "where is X defined?" and "who calls Y?".
-- **`/memory status | auto on|off | refresh | rotate`** are the protocol's controls. `refresh` rebuilds the search index. `rotate` is for projects on `SESSION.md`.
+- **`/memory status | refresh`**: how memory, sync and the hooks are doing, and a rebuild of the search index.
 - **`/memstat`** shows what the memory subsystem is running, when `qmd` or `node` is using CPU.
 
 The context window is small and expensive, files are cheap: read what a search points at, not everything.
@@ -94,48 +92,3 @@ The context window is small and expensive, files are cheap: read what a search p
 - Git history facts: `git log` is authoritative
 - Trivia ("user said hi today")
 - Secret values: write `secret://<name>`, an env-var name or a path instead (rule 12)
-
-## Projects on SESSION.md
-
-A project with `<home>/projects/<key>/SESSION.md` and no `CORE.md` keeps its working state in that one file, and the rules about tasks above don't apply to it. `memory-3layer core init` moves a project to the format above.
-
-- **Read it first.** At session start and after every compaction, read `SESSION.md` before answering: it is your working state and is authoritative.
-- **Update it as you work**, not at the end: `# Decisions` after a decision, `# State` after a meaningful action, `# File map` after finding a key file. Refresh `last_updated:` at the top on every write.
-- **Dated arcs.** A phase of work gets its own block with a heading `# [YYYY-MM-DD] <tag> — <one-line outcome>`, and a status marker (`DONE` / `ГОТОВО`) when it closes.
-- **A bounded window.** Closed arcs don't pile up: when the hook warns about a size limit (soft about 40 KB, hard about 80 KB), run `/memory rotate`, which moves closed arcs to `SESSION.archive.*` without loss. Never cut active state to shrink the file.
-- **Stale.** If the hook says `SESSION.md` was last touched over 24 hours ago, ask the user before relying on it or writing to it: "last touched <X> ago, goal was <Y>. Continue or reset?"
-- **Compaction comes without a warning**, and you get no turn before one. So the file is kept current as you work, with the last five user turns verbatim under `# Recent turns`; after a compaction, read it and bring it up to date from the summary.
-- **Task done** without "remember": rewrite the file to the template, keeping only `# Goal: (none — last task: <X>)`.
-
-Template:
-
-```markdown
----
-last_updated: <ISO-8601 UTC, e.g. 2026-04-30T15:23:00Z>
-tags: [memory/l2, session]
----
-
-# Goal
-<1-2 lines: what we're doing and why>
-
-# State
-- branch: <git branch or n/a>
-- last action: <what just happened>
-- next: <what's planned>
-
-# Decisions
-- [HH:MM] <decision> — <rationale>
-
-# File map
-- path:line — <what it does>
-
-# Open questions
-- <unresolved>
-
-# Blockers
-- <none | description>
-
-# Recent turns
-- **User:** "<verbatim>"
-  **I did:** <1 line>
-```

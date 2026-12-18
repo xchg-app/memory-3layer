@@ -43,14 +43,14 @@ ok "project path" "$(MEMORY_3LAYER_HOME=/d m path project "$R")" /d/projects/git
 
 # --- pinned key, with fallback ---
 PB="$T/pinhome"; export MEMORY_3LAYER_HOME="$PB"
-mkdir -p "$PB/projects/github.com/o/r"; printf 'state\n' > "$PB/projects/github.com/o/r/SESSION.md"
+mkdir -p "$PB/projects/github.com/o/r"; printf 'state\n' > "$PB/projects/github.com/o/r/CORE.md"
 m pin my/pinned "$R" >/dev/null
 ok "pin wins over the remote" "$(m key "$R")" my/pinned
 ok "pin works from a subdir" "$(m key "$R/a/b")" my/pinned
 ok "MEMORY_3LAYER_KEY wins anywhere" "$(MEMORY_3LAYER_KEY=x/set m key "$T")" x/set
 MEMORY_3LAYER_KEY=../x m key "$T" >/dev/null 2>&1; ok "MEMORY_3LAYER_KEY must be a valid key" $? 2
 ok "pin reaches a worktree" "$(m key "$T/wt")" my/pinned
-ok "pin carries the memory" "$(cat "$PB/projects/my/pinned/SESSION.md")" state
+ok "pin carries the memory" "$(cat "$PB/projects/my/pinned/CORE.md")" state
 ok "marker stays out of git" "$(git -C "$R" status --porcelain | grep -c memory-3layer-key)" 0
 for bad in '../evil' '/abs' 'a//b' ''; do
   printf '%s\n' "$bad" > "$R/.memory-3layer-key"
@@ -70,11 +70,11 @@ ok "no git, no pin: falls back to path" "$(m key "$HOME/p/plain")" local/p/plain
 
 # --- rekey ---
 RK="$T/rekeyhome"; export MEMORY_3LAYER_HOME="$RK"
-mkdir -p "$RK/projects/github.com/o/old/imported/x"; printf 's\n' > "$RK/projects/github.com/o/old/SESSION.md"; printf 'i\n' > "$RK/projects/github.com/o/old/imported/x/n.md"
-mkdir -p "$RK/projects/github.com/o/r"; printf 'other\n' > "$RK/projects/github.com/o/r/SESSION.md"
+mkdir -p "$RK/projects/github.com/o/old/imported/x"; printf 's\n' > "$RK/projects/github.com/o/old/CORE.md"; printf 'i\n' > "$RK/projects/github.com/o/old/imported/x/n.md"
+mkdir -p "$RK/projects/github.com/o/r"; printf 'other\n' > "$RK/projects/github.com/o/r/CORE.md"
 m rekey github.com/o/old github.com/o/r >/dev/null
-ok "rekey keeps the target's file" "$(cat "$RK/projects/github.com/o/r/SESSION.md")" other
-ok "rekey keeps a conflicting file" "$(cat "$RK/projects/github.com/o/r/superseded/github.com_o_old/SESSION.md")" s
+ok "rekey keeps the target's file" "$(cat "$RK/projects/github.com/o/r/CORE.md")" other
+ok "rekey keeps a conflicting file" "$(cat "$RK/projects/github.com/o/r/superseded/github.com_o_old/CORE.md")" s
 ok "rekey moves the rest" "$(cat "$RK/projects/github.com/o/r/imported/x/n.md")" i
 ok "rekey removes the old dir" "$(test -e "$RK/projects/github.com/o/old"; echo $?)" 1
 key_for git@github.com:o/old.git >/dev/null
@@ -90,17 +90,9 @@ unset MEMORY_3LAYER_HOME
 export MEMORY_3LAYER_HOME="$T/data"
 P="$T/data/projects/github.com/o/r"; mkdir -p "$P"
 ctx() { (cd "$R" && m context </dev/null); }
-case "$(ctx)" in *"$P/SESSION.md"*) r=y ;; *) r=n ;; esac; ok "context names the session" $r y
+ok "new project: on tasks from the start" "$(has "$(ctx)" "Active tasks")" y
+ok "new project: told where CORE.md goes" "$(has "$(ctx)" "$P/CORE.md does not exist yet")" y
 case "$(ctx)" in *OVERRIDDEN*|*ignore\ them*) r=y ;; *) r=n ;; esac; ok "context doesn't override the harness" $r n
-printf -- '---\nlast_updated: 2020-01-01T00:00:00Z\n---\n' > "$P/SESSION.md"
-case "$(ctx)" in *STALE*) r=y ;; *) r=n ;; esac; ok "stale warning" $r y
-case "$(ctx)" in *"does not depend on it without asking"*) r=y ;; *) r=n ;; esac; ok "stale: a question unrelated to it needs no asking" $r y
-printf -- '---\nlast_updated: %s\n---\n' "$(date -u +%FT%TZ)" > "$P/SESSION.md"
-case "$(ctx)" in *STALE*) r=y ;; *) r=n ;; esac; ok "fresh: no warning" $r n
-head -c 41000 /dev/zero | tr '\0' x >> "$P/SESSION.md"
-case "$(ctx)" in *"SOFT LIMIT"*) r=y ;; *) r=n ;; esac; ok "soft limit" $r y
-head -c 41000 /dev/zero | tr '\0' x >> "$P/SESSION.md"
-case "$(ctx)" in *"HARD LIMIT"*) r=y ;; *) r=n ;; esac; ok "hard limit" $r y
 out=$(cd "$R" && echo '{"hook_event_name":"SessionStart"}' | m context)
 ok "hook answer is valid JSON" "$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["hookEventName"])')" SessionStart
 
@@ -164,51 +156,18 @@ rm "$C/settings.json"
 m import nope >/dev/null 2>&1; ok "unknown harness fails" $? 2
 m import ../x >/dev/null 2>&1; ok "bad harness name fails" $? 2
 
-# --- migrate from the older layout ---
-M2="$T/m2"; export MEMORY_3LAYER_HOME="$M2" MEMORY_3LAYER_CONFIG="$T/m2cfg/config"
-mkdir -p "$C/memory"; printf 'me\n' > "$C/memory/IDENTITY.md"; printf 'L2_SOFT_BYTES=1\n' > "$C/.memory-config"
-printf 'session a\n' > "$A/memory/SESSION.md"; touch -t 202601020000 "$A/memory/SESSION.md"
-W="$T/wt-old"; git -C "$R" worktree add -q "$W" -b oldwt 2>/dev/null
-W2="$C/projects/$(slug "$W")"; mkdir -p "$W2/memory"; printf '{"cwd":"%s"}\n' "$W" > "$W2/s.jsonl"
-printf 'session older\n' > "$W2/memory/SESSION.md"; touch -t 202601010000 "$W2/memory/SESSION.md"
-printf 'ours\n' > "$W2/memory/project.md"; touch -t 202501010000 "$W2/memory/project.md"
-printf 'gone session\n' > "$G/memory/SESSION.md"
-PD="$M2/projects/github.com/o/r"
-srcsum=$(cd "$C" && find . -type f -exec md5sum {} + | sort | md5sum)
-m migrate claude-code >/dev/null
-ok "migrate plan writes nothing" "$(test -e "$M2"; echo $?)" 1
-m migrate claude-code --apply >/dev/null
-ok "identity moved" "$(cat "$M2/identity/IDENTITY.md")" me
-ok "config moved" "$(cat "$T/m2cfg/config")" L2_SOFT_BYTES=1
-ok "newest session takes the name" "$(cat "$PD/SESSION.md")" "session a"
-ok "older different session kept" "$(cat "$PD/superseded/$(slug "$W")/SESSION.md")" "session older"
-ok "identical older copy not duplicated" "$(test -e "$PD/superseded/$(slug "$W")/project.md"; echo $?)" 1
-ok "archive moved" "$(cat "$PD/SESSION.archive.md")" ours
-ok "mtime preserved" "$(date -r "$PD/SESSION.md" +%F)" 2026-01-02
-ok "unknown project kept aside" "$(cat "$M2/projects/_unassigned/-gone-project/SESSION.md")" "gone session"
-ok "native notes not migrated" "$(test -e "$PD/feedback_x.md"; echo $?)" 1
-ok "migrate leaves the source" "$(cd "$C" && find . -type f -exec md5sum {} + | sort | md5sum)" "$srcsum"
-case "$(m migrate claude-code --apply | tail -1)" in *" 0 to copy"*) r=y ;; *) r=n ;; esac; ok "second migrate copies nothing" $r y
-printf 'session a, continued\n' > "$PD/SESSION.md"
-printf 'old system wrote\n' > "$A/memory/SESSION.md"; touch -t 202601030000 "$A/memory/SESSION.md"
-m migrate claude-code --apply >/dev/null
-ok "newer destination is not overwritten" "$(cat "$PD/SESSION.md")" "session a, continued"
-touch -t 202001010000 "$PD/SESSION.md"; m migrate claude-code --apply >/dev/null
-ok "newer source updates a stale copy" "$(cat "$PD/SESSION.md")" "old system wrote"
-# assign
-U="$M2/projects/_unassigned/-gone-project"
-ok "folder starts unassigned" "$(cat "$U/SESSION.md")" "gone session"
-mkdir -p "$M2/projects/h/o/gone"; printf 'other\n' > "$M2/projects/h/o/gone/SESSION.md"; printf 'gone session\n' > "$M2/projects/h/o/gone/same.md"; cp "$M2/projects/h/o/gone/same.md" "$U/same.md"; printf 'solo\n' > "$U/solo.md"
+# --- assign: a folder of an unknown project goes to a key ---
+M2="$T/m2"; export MEMORY_3LAYER_HOME="$M2"
+U="$M2/projects/_unassigned/-gone-project"; mkdir -p "$U"; printf 'gone note\n' > "$U/CORE.md"
+mkdir -p "$M2/projects/h/o/gone"; printf 'other\n' > "$M2/projects/h/o/gone/CORE.md"; printf 'gone note\n' > "$M2/projects/h/o/gone/same.md"; cp "$M2/projects/h/o/gone/same.md" "$U/same.md"; printf 'solo\n' > "$U/solo.md"
 m assign -- bad h/o/gone >/dev/null 2>&1; ok "assign checks arguments" $? 2
 m assign -gone-project ../evil >/dev/null 2>&1; ok "assign refuses an unsafe key" $? 2
 m assign -gone-project h/o/gone >/dev/null
 ok "assign moves a new file" "$(cat "$M2/projects/h/o/gone/solo.md")" solo
-ok "assign keeps a different file" "$(cat "$M2/projects/h/o/gone/superseded/-gone-project/SESSION.md")" "gone session"
-ok "assign keeps the target's own file" "$(cat "$M2/projects/h/o/gone/SESSION.md")" other
+ok "assign keeps a different file" "$(cat "$M2/projects/h/o/gone/superseded/-gone-project/CORE.md")" "gone note"
+ok "assign keeps the target's own file" "$(cat "$M2/projects/h/o/gone/CORE.md")" other
 ok "assign removes the old folder" "$(test -e "$U"; echo $?)" 1
-m migrate claude-code --apply >/dev/null
-ok "migrate follows the assignment" "$(test -e "$U"; echo $?)" 1
-export MEMORY_3LAYER_HOME="$T/data"; unset MEMORY_3LAYER_CONFIG
+export MEMORY_3LAYER_HOME="$T/data"
 unset CLAUDE_HOME
 
 # --- hooks and refresh with a stand-in qmd ---
@@ -231,8 +190,7 @@ ok "debounce skips a fresh index" "$(wc -c < "$T/qmd.log" | tr -d ' ')" 0
 out=$(cd "$R" && echo '{"hook_event_name":"SessionStart"}' | bash "$REPO/hooks/session-start.sh")
 ok "session hook answers in JSON" "$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["hookEventName"])')" SessionStart
 out=$(cd "$R" && bash "$REPO/hooks/pre-compact.sh" </dev/null)
-case "$out" in *"$P/SESSION.md"*) r=y ;; *) r=n ;; esac
-ok "pre-compact names the session" $r y
+ok "pre-compact tells the summarizer what to keep" "$(has "$out" "Instructions for this summary")" y
 # The output goes to the summarizer as text: JSON would reach it as JSON.
 case "$out" in "{"*) r=y ;; *) r=n ;; esac; ok "pre-compact answers in plain text" $r n
 out=$(cd "$R" && echo '{"hook_event_name":"SessionStart"}' | m context --part project)
@@ -240,10 +198,10 @@ case "$out" in *"1. "*IDENTITY.md*) r=y ;; *) r=n ;; esac; ok "project part leav
 
 cat > "$T/fake/qmd" <<X
 #!/bin/sh
-printf '#a,0.9,qmd://memory-3layer/projects/github-com/o/r/SESSION.md\\n#b,0.8,qmd://memory-3layer/projects/github-com/o/r2/SESSION.md\\n'
+printf '#a,0.9,qmd://memory-3layer/projects/github-com/o/r/CORE.md\\n#b,0.8,qmd://memory-3layer/projects/github-com/o/r2/CORE.md\\n'
 X
 out=$(cd "$R" && PATH="$T/fake:$PATH" m search --here x)
-ok "search --here keeps this project" "$out" "#a,0.9,qmd://memory-3layer/projects/github-com/o/r/SESSION.md"
+ok "search --here keeps this project" "$out" "#a,0.9,qmd://memory-3layer/projects/github-com/o/r/CORE.md"
 echo "deploy goes through Zebrafoo gate" > "$P/notes-plain.md"
 out=$(cd "$R" && PATH=/usr/bin:/bin m search zebrafoo deploy 2>/dev/null)
 ok "without qmd search still finds by plain text" "$(grep -c '^== .*/notes-plain.md$' <<< "$out")" 1
@@ -282,9 +240,6 @@ ok "scope: one project is that project only" "$(has "$out" team/a/CORE.md)$(has 
 rm -r "$P/CORE.md" "$T/data/projects/team" "$T/data/projects/own"
 
 # --- installer ---
-H2="$T/h2"; mkdir -p "$H2/.claude/memory"; echo me > "$H2/.claude/memory/IDENTITY.md"
-env -u MEMORY_3LAYER_HOME HOME="$H2" bash "$REPO/install.sh" >/dev/null 2>&1; ok "install refuses to strand old memory" $? 1
-ok "refusal changes nothing" "$(ls "$H2/.claude")" memory
 H3="$T/h3"; mkdir -p "$H3"
 env -u MEMORY_3LAYER_HOME HOME="$H3" bash "$REPO/install.sh" >/dev/null 2>&1; ok "fresh install works" $? 0
 ok "identity in the data dir" "$(test -f "$H3/.local/share/memory-3layer/identity/IDENTITY.md"; echo $?)" 0

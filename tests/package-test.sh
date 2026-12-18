@@ -57,15 +57,15 @@ case "$(sed -n 6p "$Q/skills/protocol/SKILL.md")" in *'`/recall`'*) r=y ;; *) r=
 FAKE="ghp""_$(printf 'a1B2%.0s' {1..9})a1"; H=$T/h/.local/share/memory-3layer
 patch() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"apply_patch","cwd":sys.argv[3],"tool_input":{"command":"*** Begin Patch\n*** "+sys.argv[1]+"\n+"+sys.argv[2]+"\n*** End Patch"}}))' "$1" "$2" "${3:-$T}"; }
 g() { HOME="$T/h" bash "$Q/bin/memory-3layer" guard 2>"$T/err"; echo "rc=$?"; }
-ok "patch: secret into memory blocked" "$(patch "Update File: $H/projects/a/SESSION.md" "$FAKE" | g)" "rc=2"
+ok "patch: secret into memory blocked" "$(patch "Update File: $H/projects/a/CORE.md" "$FAKE" | g)" "rc=2"
 case "$(cat "$T/err")" in *"$FAKE"*) r=leak ;; *BLOCKED*) r=clean ;; *) r=none ;; esac; ok "patch: message hides the value" $r clean
 ok "patch: new file blocked too" "$(patch "Add File: $H/projects/a/notes.md" "$FAKE" | g)" "rc=2"
 ok "patch: relative path resolved" "$(patch "Update File: projects/a/x.md" "$FAKE" "$H" | g)" "rc=2"
 ln -s "$T/h" "$T/linked"
 ok "patch: home through a symlink" "$(patch "Add File: $T/linked/.local/share/memory-3layer/projects/a/notes.md" "$FAKE" | HOME="$T/linked" bash "$Q/bin/memory-3layer" guard 2>/dev/null; echo "rc=$?")" "rc=2"
-ok "patch: clean memory write passes silently" "$(patch "Update File: $H/projects/a/SESSION.md" "state" | g)" "rc=0"
+ok "patch: clean memory write passes silently" "$(patch "Update File: $H/projects/a/CORE.md" "state" | g)" "rc=0"
 ok "patch: secret outside memory isn't its business" "$(patch "Update File: $T/src/a.py" "$FAKE" | g)" "rc=0"
-ok "shell: secret into memory blocked" "$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":"echo "+sys.argv[1]+" >> "+sys.argv[2]}}))' "$FAKE" "$H/projects/a/SESSION.md" | g)" "rc=2"
+ok "shell: secret into memory blocked" "$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":"echo "+sys.argv[1]+" >> "+sys.argv[2]}}))' "$FAKE" "$H/projects/a/CORE.md" | g)" "rc=2"
 # qwen-code package
 W=$T/w; "$ROOT/tools/package.sh" qwen-code "$W" >/dev/null; ok "qwen: builds" $? 0
 for f in .qwen-plugin/plugin.json .qwen-plugin/marketplace.json hooks/hooks.json bin/memory-3layer scripts/session-start.sh skills/protocol/SKILL.md templates/hub/README.md; do
@@ -84,12 +84,12 @@ ok "qwen: no harness home paths in skills" "$(grep -rl '~/\.claude' "$W/skills" 
 out=$(cd "$T/r" && echo '{"hook_event_name":"SessionStart"}' | HOME="$T/h" bash "$W/scripts/session-start.sh")
 ok "qwen: hook answers from the package" "$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["hookEventName"])')" SessionStart
 w() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Write","tool_input":{"file_path":sys.argv[1],"content":sys.argv[2]}}))' "$1" "$2" | HOME="$T/h" bash "$W/bin/memory-3layer" guard 2>"$T/err"; echo "rc=$?"; }
-ok "qwen: secret into memory blocked" "$(w "$H/projects/a/SESSION.md" "$FAKE")" "rc=2"
+ok "qwen: secret into memory blocked" "$(w "$H/projects/a/CORE.md" "$FAKE")" "rc=2"
 case "$(cat "$T/err")" in *"$FAKE"*) r=leak ;; *BLOCKED*) r=clean ;; *) r=none ;; esac; ok "qwen: message hides the value" $r clean
 ok "qwen: qwen own memory guarded" "$(w "$T/h/.qwen/projects/x/memory/note.md" "$FAKE")" "rc=2"
 ok "qwen: secret outside memory isn't its business" "$(w "$T/src/a.py" "$FAKE")" "rc=0"
-case "$(w "$H/projects/a/SESSION.md" "state")" in *rc=0) r=y ;; *) r=n ;; esac; ok "qwen: clean memory write passes" $r y
-out=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Write","tool_input":{"file_path":sys.argv[1],"content":"state"}}))' "$H/projects/a/SESSION.md" | HOME="$T/h" bash "$W/bin/memory-3layer" guard)
+case "$(w "$H/projects/a/CORE.md" "state")" in *rc=0) r=y ;; *) r=n ;; esac; ok "qwen: clean memory write passes" $r y
+out=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Write","tool_input":{"file_path":sys.argv[1],"content":"state"}}))' "$H/projects/a/CORE.md" | HOME="$T/h" bash "$W/bin/memory-3layer" guard)
 case "$out" in *'"permissionDecision":"allow"'*) r=y ;; *) r=n ;; esac; ok "qwen: clean write approved" $r y
 WD=$T/wd; "$ROOT/tools/package.sh" qwen-code "$WD" --dev >/dev/null; ok "qwen: dev builds" $? 0
 ok "qwen: dev marketplace of its own" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$WD/.qwen-plugin/marketplace.json")" memory-3layer-dev

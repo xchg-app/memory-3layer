@@ -53,17 +53,9 @@ say "Mode:        $mode"
 [[ $DRY_RUN -eq 1 ]] && say "[DRY RUN — no changes will be written]"
 say ""
 
-# --- Refuse to strand existing memory ---
-# Hooks from this version read only the new location, so installing over a setup
-# whose data has not moved would make all of that memory invisible to the agent.
-DATA_HOME="${MEMORY_3LAYER_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/memory-3layer}"
-if [[ ! -d "$DATA_HOME" ]] && { [[ -f "$CLAUDE_HOME/memory/IDENTITY.md" ]] || compgen -G "$CLAUDE_HOME/projects/*/memory/SESSION.md" >/dev/null; }; then
-  say "STOP: memory from an older version is in $CLAUDE_HOME, and it has not moved to $DATA_HOME."
-  say "This version would not see it. Nothing was changed."
-  exit 1
-fi
-
 # --- Layout ---
+
+DATA_HOME="${MEMORY_3LAYER_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/memory-3layer}"
 
 CONFIG_FILE="${MEMORY_3LAYER_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/memory-3layer/config}"
 

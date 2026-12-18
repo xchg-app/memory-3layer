@@ -1,5 +1,12 @@
 # Changelog
 
+## v9.0.0 — 2026-12-18 — One format, for anyone
+
+- A new project starts on task journals and `CORE.md` at once. Until now it started on version 7's `SESSION.md`, and moved only when someone ran `memory-3layer core init` in it: a new user would not. The agent creates `CORE.md` when it has something to keep, and the session start tells it where.
+- Removed with the older format: `SESSION.md` and `project.md` in the session context and in the pre-compaction hook, their staleness and size warnings and the `L2_*` settings, `core init`, `migrate` and the `--legacy` mode of the Claude Code importer, `/memory auto` and `/memory rotate`, the installer's check for data of an older version, and `docs/migration.md`. A project still on `SESSION.md` gets the new format's context: move what still holds into `CORE.md` and tasks by hand. `SESSION.archive*` files stay: search finds them and sync carries them. The `session` layer keeps its name in `storage.conf`.
+- `/memory auto` said that by default the agent writes memory only when asked, while the protocol has it write `CORE.md` without being asked; nothing read its flag. `/memory` is now `status` and `refresh`.
+- The README is written for anyone, not only for programmers: what memory gives, how to install and use it, how it is organized. INSTALL no longer says the tests run on macOS: version 8 has not been checked there.
+
 ## v8.4.0 — 2026-12-18 — No rules by file
 
 - Lines of `CORE.md` marked `[path: <glob>, ...]`, added in 8.1.0, are no longer given when such a file is touched, and the protocol no longer asks for them. Run over four weeks of one project's transcripts, the rules would have reached the agent in a minority of the sessions that touched their files: the first touch was mostly through the shell, which the hook did not read, and on a write the rule came with the result, after the write. A rule that matters goes into `# Brief`. A line already marked stays as plain text: move it into the brief, or leave it to search.

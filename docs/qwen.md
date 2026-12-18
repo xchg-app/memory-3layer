@@ -31,7 +31,7 @@ A local install is updated by building again and running the same install comman
 
 1. **Context.** A new session gets the MEMORY-3LAYER block from the SessionStart hook, with the `Client:` path inside the installed plugin.
 2. **PATH.** `command -v memory-3layer` in a session resolves to the plugin's `bin/`.
-3. **Guard.** A `Write` of a GitHub-token-shaped value into `SESSION.md` is blocked; the message names the kind, not the value, and the file isn't created.
+3. **Guard.** A `Write` of a GitHub-token-shaped value into `CORE.md` is blocked; the message names the kind, not the value, and the file isn't created.
 4. **Skills.** `qwen skills list` shows the five plugin skills enabled.
 5. **Sync in hooks.** With storages set, `last-sync` moves during a session: the hooks reach the network and `~/.local/state`.
 

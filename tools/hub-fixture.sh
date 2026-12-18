@@ -34,8 +34,9 @@ done
 A=$(repo alice api git@github.com:acme/api.git)
 G=$(repo alice tools https://gitlab.example.com/group/sub/tools.git)
 B=$(repo bob api https://github.com/acme/api.git)
+core() { local d="$W/$1/.local/share/memory-3layer/projects/$2"; mkdir -p "$d"; printf -- '---\ntags: [memory/l2, core]\n---\n\n# Brief\n' > "$d/CORE.md"; }
 
-as alice "$A" a1 core init >/dev/null
+core alice github.com/acme/api
 cat >> "$W/alice/.local/share/memory-3layer/projects/github.com/acme/api/CORE.md" <<'MD'
 
 # Deploy
@@ -60,13 +61,13 @@ as alice "$A" a2 task open api-docs <<< 'Bring the API reference in line with ve
 as alice "$A" a2 task log api-docs blocker <<< 'Waiting for the list of removed endpoints.' >/dev/null
 as alice "$A" a3 task open rate-limit <<< 'Add a rate limit to the public search endpoint.' >/dev/null
 as alice "$A" a3 task close rate-limit <<< 'Done: 60 requests a minute per token, 429 with Retry-After.' >/dev/null
-as alice "$G" a4 core init >/dev/null
+core alice gitlab.example.com/group/sub/tools
 as alice "$G" a4 task open lint <<< 'Turn on the linter in CI.' >/dev/null
 mkdir -p "$W/alice/.local/share/memory-3layer/identity"
 printf -- '---\ntags: [memory/l0, identity]\n---\n\n# Identity (L0)\n\n- **User**: Alice. Replies in English, short.\n' > "$W/alice/.local/share/memory-3layer/identity/IDENTITY.md"
 printf 'github.com/acme/api-old\tgithub.com/acme/api\n' > "$W/alice/.local/share/memory-3layer/aliases.tsv"
 
-as bob "$B" b1 core init >/dev/null
+core bob github.com/acme/api
 as bob "$B" b1 task open search-index <<< 'Rebuild the search index after the mongo move.' >/dev/null
 as bob "$B" b1 task log search-index note <<< 'The index reads events by the TTL field, so it depends on the legacy index.' >/dev/null
 
