@@ -1,8 +1,11 @@
 {
-  "description": "Loads memory at session start, blocks secrets in memory writes and allows writes to the memory directory, logs a compaction to the session's task, syncs as memory changes.",
+  "description": "Loads memory at session start and gives a subagent the profile and the brief, blocks secrets in memory writes and allows writes to the memory directory, logs a compaction to the session's task, syncs as memory changes.",
   "hooks": {
     "SessionStart": [
       { "hooks": [ { "type": "command", "command": "bash \"${QWEN_PLUGIN_ROOT}/scripts/session-start.sh\"", "timeout": 60 } ] }
+    ],
+    "SubagentStart": [
+      { "hooks": [ { "type": "command", "command": "bash \"${QWEN_PLUGIN_ROOT}/bin/memory-3layer\" context --part subagent", "timeout": 15 } ] }
     ],
     "PreToolUse": [
       { "matcher": "Read|Write|Edit|Bash", "hooks": [ { "type": "command", "command": "bash \"${QWEN_PLUGIN_ROOT}/bin/memory-3layer\" guard", "timeout": 15 } ] },

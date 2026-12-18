@@ -29,6 +29,8 @@ A project that still has `<home>/projects/<key>/SESSION.md` and no `CORE.md` is 
 
 The session-start hook injects `IDENTITY.md`, the task index and the `# Brief` of `CORE.md`. If it did not fire, read `<home>/identity/IDENTITY.md` and `<home>/projects/<key>/CORE.md` yourself before answering.
 
+A subagent is given `IDENTITY.md` and the `# Brief` at its start, not the tasks. It writes nothing to memory: what is worth keeping goes into its report, and the agent that started it records it.
+
 A session can be started with another profile: `MEMORY_3LAYER_IDENTITY` in its environment is the path of a file given in place of `IDENTITY.md`, or `off` for none. The injected context says so. In such a session `<home>/identity/` is neither read nor written, search leaves it out, and what the user asks to remember about themselves is not saved: tell them so.
 
 A session can also be limited to some projects: `MEMORY_3LAYER_SCOPE` holds project keys and groups of them, comma-separated (`gitlab.example.com/team,github.com/owner/repo`). Search, the client and the guard then reach only those projects and the session's own. Don't read the rest of the owner's memory by path either.

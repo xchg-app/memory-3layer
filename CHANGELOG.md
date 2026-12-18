@@ -1,5 +1,10 @@
 # Changelog
 
+## v8.2.0 — 2026-12-18 — Memory for subagents
+
+- A subagent started with nothing of memory. `SubagentStart` now gives it the profile and the brief, and tells it to write nothing to memory and return what is worth keeping in its report: the agent that started it records it. The tasks are not given. Hooked in all three harnesses. The fault was found live in Claude Code; the fix is checked by tests only.
+- A rule for some files was not given to a subagent when the agent that started it had already had it: the subagent's hooks carry that agent's session id. What `hint` said is now kept for each `agent_id`.
+
 ## v8.1.0 — 2026-12-18 — A brief that fits
 
 - A rule of `CORE.md` that matters only for some files goes into a line with `[path: <glob>, ...]`, outside `# Brief`. The new `hint` hook gives it to the agent when such a file is read or edited, once a session, marked when the file changed in git after the rule was written. A brief no longer has to hold everything.

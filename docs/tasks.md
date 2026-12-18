@@ -120,6 +120,8 @@ A brief overflowed in four projects of one machine within a month of 8.0. The se
 
 Much of what a brief held mattered only for some files: how a release bumps the manifests, which shell constructs the scripts may use. Such a rule goes into a line anywhere in `CORE.md` that carries `[path: <glob>, ...]`, usually under a `# Paths` heading after the brief. The `hint` hook (PreToolUse on reading and editing a file) gives the agent the rules whose globs match the file, once a session. A glob is matched against the path from the repository root; `*` crosses `/`, and a glob ending in `/` takes everything under it. The project is the one of the file's repository, not of the session's directory. The code revision a rule was written at is taken from `CORE.log`; when its file changed in git after that, the rule comes marked with the number of commits, for the agent to check it against the code. Shell commands and Codex patches are not read for paths.
 
+A subagent started with an empty history got nothing of memory: the session start is not run for it, and the rules for files it read were not given if the agent that started it had them, since its hooks carry that agent's session id. Now `SubagentStart` runs `context --part subagent`: the profile and the brief, which keep it from going wrong, and one line saying it writes nothing to memory and returns what is worth keeping in its report, for the agent that started it to record. The tasks are left out: a subagent is started for one goal, and two of them writing one journal would race. `hint` keeps what it said apart for each `agent_id`. On this project the part is about 7,400 characters, some 2,000 tokens beside the 75,000 a subagent starts with. A forked subagent, which starts from a copy of its parent's history, gets the part again.
+
 Size warnings on `CORE.md` fire at 40 KB and 80 KB. Only `# Brief` is injected, so the size costs nothing by itself; the limits keep the file one an agent still rewrites. They were 20 KB and 40 KB until `CORE.md` took in what `project.md` held.
 
 ## Tasks nobody works on
@@ -149,6 +151,7 @@ A hook that fails says so to nobody: the harness goes on without it, and the ses
 | Event | Recorded | `degraded` | `failed` |
 |---|---|---|---|
 | `SessionStart` | `source`, the part, its size in characters, the task the session is bound to | the context was cut (`cut=context,profile,brief,task`) | the project part came out empty |
+| `SubagentStart` | its size in characters, the task of the session that started it | the part was cut | |
 | `PreCompact` | `trigger`, the task, how many user turns were copied | no turn found in a transcript that was given (`transcript=missing\|unread`, `python3=missing`), the turns refused as holding a secret, no session id from the harness | the record was not written |
 | `SessionEnd` | `reason` | | |
 | `Refresh` | the index refresh of a session start, when it ran | | `qmd update` failed |

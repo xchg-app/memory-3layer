@@ -50,3 +50,4 @@ Report the Codex version with the results.
 13. **Context size.** Whether Codex cuts a long hook context, as Claude Code does above 10,000 characters. If it does, wire `context --part project` and `context --part identity` as two hooks, as `harness/claude-code/hooks/hooks.json` does.
 11. **Tasks from another machine.** Open a task on another machine and sync it there. In a running session here, after the next background sync, a tool call brings the agent a line naming the task. It is sent as `additionalContext` on PostToolUse; if the agent doesn't see it, the hook needs another output.
 12. **Line endings.** With `core.autocrlf=true`, the client still starts after install.
+14. **Subagent.** A subagent started with an empty history names `IDENTITY.md` and the brief in its context (`SubagentStart`, `context --part subagent`), and `hooks.log` has a `SubagentStart` line. A forked one is given it again.

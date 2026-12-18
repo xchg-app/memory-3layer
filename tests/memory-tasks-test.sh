@@ -374,6 +374,12 @@ hint() { printf '{"session_id":"%s","tool_name":"Read","tool_input":{"file_path"
 has "path rule: given for a file under it" "$(hint s-h "$R/tools/pub.sh")" "Publish only over SSH"
 ok "path rule: once a session" "$(hint s-h "$R/tools/pub.sh")" ""
 ok "path rule: not for another path" "$(hint s-h2 "$R/README.md")" ""
+sub=$(printf '{"session_id":"s-h","agent_id":"agent-1","tool_name":"Read","tool_input":{"file_path":"%s"}}' "$R/tools/pub.sh" | m hint)
+has "path rule: a subagent of the session is told too" "$sub" "Publish only over SSH"
+out=$(echo '{"hook_event_name":"SubagentStart","session_id":"s-h","agent_id":"agent-1","agent_type":"Explore"}' | m context --part subagent)
+has "subagent: answered as SubagentStart" "$out" '"hookEventName":"SubagentStart"'
+has "subagent: told to report, not to write" "$out" "You are a subagent"
+hasnt "subagent: no tasks" "$out" "memory-3layer task open"
 echo b > "$R/tools/pub.sh"; git -C "$R" -c user.name=t -c user.email=t@t commit -qam change
 has "path rule: a path changed since is marked" "$(hint s-h3 "$R/tools/pub.sh")" "changed in 1 commits since"
 cp "$T/core.bak" "$P/CORE.md"; tick >/dev/null

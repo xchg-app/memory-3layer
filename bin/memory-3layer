@@ -419,6 +419,9 @@ cmd_hint() {
   local input="" sid="" file="" dir root key pd rel seen out="" line rev n h
   [[ -t 0 ]] || IFS= read -r -d '' -t 1 input || true
   [[ "$input" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && sid=${BASH_REMATCH[1]}
+  # A subagent's hooks carry the session_id of the agent that started it: what that agent
+  # was told, the subagent was not, so each agent has its own record of what it was told.
+  [[ -z "$sid" ]] || [[ ! "$input" =~ \"agent_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] || sid+=".${BASH_REMATCH[1]}"
   [[ "$input" =~ \"(file_path|absolute_path|path)\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && file=${BASH_REMATCH[2]}
   [[ -n "$file" && "$file" != *\\* ]] || return 0
   [[ "$file" == /* ]] || { [[ "$input" =~ \"cwd\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && file="${BASH_REMATCH[1]}/$file"; }
@@ -550,10 +553,28 @@ context_identity() {
   printf '%s\n' "$text"
 }
 
+context_subagent() {
+  # What a subagent starts with. It is started for one goal from the agent that holds the
+  # task, so it gets what keeps it from going wrong (the profile, the brief) and not the
+  # tasks: what it learns goes back in its report, and the main agent records it, so two
+  # subagents never write one journal.
+  local pd b
+  pd=$(project_dir)
+  printf 'MEMORY-3LAYER, for a subagent. Project: %s\n' "$(project_key)"
+  identity_text
+  if [[ -f "$pd/CORE.md" ]]; then
+    b=$(tasks core brief 2>/dev/null </dev/null)
+    [[ ! "$b" =~ [^[:space:]] ]] || printf '\nBrief from %s/CORE.md:\n%s\n' "$pd" "$b"
+  fi
+  printf '\nYou are a subagent: do not write to memory (no memory-3layer task log, no edits to CORE.md or IDENTITY.md). What is worth keeping, a pitfall, a decision, a fact the code does not show, goes into your final report: the agent that started you records it. Rules for some files come when you read or edit them. More is found with memory-3layer search <words>. Never write a secret value anywhere; secret://<name> is a reference.\n'
+  scope_text
+}
+
 context_text() {
-  # context_text <session> <part: all|project|identity> <source>
+  # context_text <session> <part: all|project|identity|subagent> <source>
   local pd id first session=${1:-} part=${2:-all} source=${3:-}
   if [[ "$part" == identity ]]; then context_identity; return; fi
+  if [[ "$part" == subagent ]]; then context_subagent; return; fi
   pd=$(project_dir); id=$(identity_file); first=$id
   if [[ -n "${MEMORY_3LAYER_IDENTITY:-}" ]]; then
     first=$(identity_notice "$id")
@@ -810,7 +831,7 @@ cmd_context() {
     esac
     [[ $# -eq 0 ]] || shift
   done
-  case "$part" in all|project|identity) ;; *) die "context --part takes project or identity" ;; esac
+  case "$part" in all|project|identity|subagent) ;; *) die "context --part takes project, identity or subagent" ;; esac
   if [[ ! -t 0 ]]; then
     IFS= read -r -d '' -t 1 input || true
     if [[ "$input" =~ \"hook_event_name\"[[:space:]]*:[[:space:]]*\"([A-Za-z]+)\" ]]; then
@@ -820,7 +841,9 @@ cmd_context() {
     [[ "$input" =~ \"source\"[[:space:]]*:[[:space:]]*\"([a-z]+)\" ]] && source=${BASH_REMATCH[1]}
   fi
   local text; text=$(context_text "$session" "$part" "$source")
-  if [[ "$part" == identity ]]; then
+  if [[ "$part" == subagent ]]; then
+    [[ ! "$CONTEXT_CHARS" =~ ^[1-9][0-9]*$ ]] || text=$(fit "$text" "$CONTEXT_CHARS" "CONTEXT CUT to fit: memory-3layer context --part subagent prints it whole.")
+  elif [[ "$part" == identity ]]; then
     [[ -n "$text" ]] || { [[ "$format" != hook ]] || context_log "$event" "$session" "$part" "$source" ""; return 0; }
   else
     # The task index in this context is current, so what sync brought earlier is in it.
