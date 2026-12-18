@@ -582,7 +582,7 @@ brief() {
     shown+="${shown:+ | }$line"
   done
   (( ${#left[@]} <= 6 )) || shown+=" | and $(( ${#left[@]} - 6 )) more"
-  printf '%s\nBRIEF CUT: the # Brief block of %s has %d characters, over the limit of %d, so %d of its lines are left out above: %s. memory-3layer core brief --all prints it whole. Shorten it now: a rule needed only for some files goes into a line with [path: <path or glob>] outside the brief, which comes when those files are touched; move the rest below the brief or out with memory-3layer core stash.\n' \
+  printf '%s\nBRIEF CUT: the # Brief block of %s has %d characters, over the limit of %d, so %d of its lines are left out above: %s. memory-3layer core brief --all prints it whole. Shorten it now: move what is not needed at every start below the brief, or out with memory-3layer core stash.\n' \
     "$out" "$CORE" "$total" "$BRIEF_CHARS" "${#left[@]}" "$shown"
 }
 
@@ -787,7 +787,7 @@ core_log() {
     # finds the brief cut at its start has other work and tends to leave it.
     if brief_over; then
       mkdir -p "$STATE/notices"
-      printf 'CORE.md: its # Brief is now %d characters, over the limit of %d, and sessions get it with lines left out from the end (lines written at the user'"'"'s word are kept). You just changed CORE.md: shorten the brief now, before going on. A rule needed only for some files goes into a line with [path: <path or glob>] outside the brief: it comes when those files are touched. Move the rest below the brief, or out with memory-3layer core stash.\n' "$REPLY" "$BRIEF_CHARS" >> "$STATE/notices/$id"
+      printf 'CORE.md: its # Brief is now %d characters, over the limit of %d, and sessions get it with lines left out from the end (lines written at the user'"'"'s word are kept). You just changed CORE.md: shorten the brief now, before going on. Move what is not needed at every start below the brief, or out with memory-3layer core stash.\n' "$REPLY" "$BRIEF_CHARS" >> "$STATE/notices/$id"
     fi
   fi
   cp "$CORE" "$snap"

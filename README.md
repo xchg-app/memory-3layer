@@ -21,7 +21,7 @@ Each fact goes in the layer that matches how long it lives:
 | Layer | File | Loaded | Holds |
 |---|---|---|---|
 | L0 Identity | `<data>/identity/IDENTITY.md` | every session | who you are, hard preferences; 25 lines at most |
-| L1 Knowledge | `<data>/projects/<key>/CORE.md` | its `# Brief` every session (up to 3,500 characters), `[path: ...]` lines when such a file is touched, the rest on demand | decisions, rules and pitfalls of the project |
+| L1 Knowledge | `<data>/projects/<key>/CORE.md` | its `# Brief` every session (up to 3,500 characters), the rest on demand | decisions, rules and pitfalls of the project |
 | L2 Tasks | `<data>/projects/<key>/_tasks/` | one line per task every session, a task on demand | work in flight, one append-only journal per task |
 | Archive | `CORE.archive.*`, `_tasks/archive/` | only through search | closed tasks and parts moved out of `CORE.md` |
 

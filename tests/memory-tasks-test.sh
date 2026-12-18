@@ -367,21 +367,11 @@ p=sys.argv[1]; s=open(p).read().replace("# Brief\n","# Brief\n"+"- длинно�
 P
 has "brief over the limit: said at the write" "$(CORE_BRIEF_CHARS=200 tick)" "You just changed CORE.md"
 
-# --- a rule marked [path: ...] comes when that path is touched, once a session ---
-mkdir -p "$R/tools"; echo a > "$R/tools/pub.sh"; git -C "$R" add tools; git -C "$R" -c user.name=t -c user.email=t@t commit -q -m tools
-sleep 1.1; printf -- '- Publish only over SSH. [path: tools/, docs/*.md]\n' >> "$P/CORE.md"; tick >/dev/null
-hint() { printf '{"session_id":"%s","tool_name":"Read","tool_input":{"file_path":"%s"}}' "$1" "$2" | m hint; }
-has "path rule: given for a file under it" "$(hint s-h "$R/tools/pub.sh")" "Publish only over SSH"
-ok "path rule: once a session" "$(hint s-h "$R/tools/pub.sh")" ""
-ok "path rule: not for another path" "$(hint s-h2 "$R/README.md")" ""
-sub=$(printf '{"session_id":"s-h","agent_id":"agent-1","tool_name":"Read","tool_input":{"file_path":"%s"}}' "$R/tools/pub.sh" | m hint)
-has "path rule: a subagent of the session is told too" "$sub" "Publish only over SSH"
+# --- a subagent gets the profile and the brief, not the tasks ---
 out=$(echo '{"hook_event_name":"SubagentStart","session_id":"s-h","agent_id":"agent-1","agent_type":"Explore"}' | m context --part subagent)
 has "subagent: answered as SubagentStart" "$out" '"hookEventName":"SubagentStart"'
 has "subagent: told to report, not to write" "$out" "You are a subagent"
 hasnt "subagent: no tasks" "$out" "memory-3layer task open"
-echo b > "$R/tools/pub.sh"; git -C "$R" -c user.name=t -c user.email=t@t commit -qam change
-has "path rule: a path changed since is marked" "$(hint s-h3 "$R/tools/pub.sh")" "changed in 1 commits since"
 cp "$T/core.bak" "$P/CORE.md"; tick >/dev/null
 
 # --- a write into the harness's own memory goes through, with a word on where lasting things go ---

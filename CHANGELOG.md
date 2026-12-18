@@ -1,5 +1,11 @@
 # Changelog
 
+## v8.4.0 — 2026-12-18 — No rules by file
+
+- Lines of `CORE.md` marked `[path: <glob>, ...]`, added in 8.1.0, are no longer given when such a file is touched, and the protocol no longer asks for them. Run over four weeks of one project's transcripts, the rules would have reached the agent in a minority of the sessions that touched their files: the first touch was mostly through the shell, which the hook did not read, and on a write the rule came with the result, after the write. A rule that matters goes into `# Brief`. A line already marked stays as plain text: move it into the brief, or leave it to search.
+- The `hint` hook now only gives the word on writing into the harness's own memory (8.3.0). It no longer runs on Read, and Codex, which keeps no such memory, no longer runs it.
+- The fitting of `# Brief` by whole lines within `CORE_BRIEF_CHARS` stays.
+
 ## v8.3.0 — 2026-12-18 — A word at the harness's own memory
 
 - An agent that writes into its harness's own memory (Claude Code: `~/.claude/projects/*/memory/`; Qwen Code: `~/.qwen/memory/`, `~/.qwen/projects/*/memory/`) is told once a session, by the `hint` hook, that this memory stays on the machine, and where what must last goes: the `CORE.md` of the session's project, or `IDENTITY.md` at the user's word. The write is not blocked. Found when Claude Code's memory turned out to be on, unnoticed, on a machine where it had been off: 16 notes in five projects stayed outside memory-3layer.

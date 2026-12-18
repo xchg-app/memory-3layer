@@ -386,94 +386,30 @@ cmd_tick_notes() {
   printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"%s"}}\n' "$(json_escape "$out")"
 }
 
-path_rules() {
-  # path_rules <CORE.md> <path from the repository root>: the lines of CORE.md that carry
-  # [path: <glob>, ...] matching the path. A glob ending in / takes everything under it.
-  local core=$1 rel=$2 line spec g
-  while IFS= read -r line; do
-    spec=${line#*\[path:}; spec=${spec%%\]*}
-    while IFS= read -r g; do
-      g=${g#"${g%%[![:space:]]*}"}; g=${g%"${g##*[![:space:]]}"}; g=${g#./}
-      [[ -n "$g" ]] || continue
-      [[ "$g" == */ ]] && g+='*'
-      # shellcheck disable=SC2053 # the glob is meant to match
-      if [[ "$rel" == $g ]]; then printf '%s\n' "$line"; break; fi
-    done <<< "${spec//,/$'\n'}"
-  done < <(grep -F '[path:' "$core")
-}
-
-rule_rev() {
-  # rule_rev <project dir> <line>: the code revision the line was last written at, from
-  # the diffs in CORE.log. Empty when the log doesn't have it.
-  cat "$1"/CORE.log.*.md 2>/dev/null | L="+$2" awk '
-    /^## / { r = ""; for (i = 1; i <= NF; i++) if ($i ~ /^r:/) r = substr($i, 3) }
-    $0 == ENVIRON["L"] && r != "" { last = r }
-    END { print last }' | tr -d +
-}
-
-native_memory_hint() {
-  # native_memory_hint <hook input> <file> <session>: a write into the harness's own memory
-  # is let through, and the agent is told once a session that it stays on this machine.
-  # Returns 1 for any other file, so the path rules are looked up as before.
-  local input=$1 file=$2 sid=$3 harness cc="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" cwd="" key target seen
+cmd_hint() {
+  # PreToolUse hook on writing a file: a write into the harness's own memory is let through,
+  # and the agent is told once a session that this memory stays on the machine.
+  local input="" sid="" file="" harness cc="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" cwd="" key target seen
+  [[ -t 0 ]] || IFS= read -r -d '' -t 1 input || true
+  [[ "$input" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"Read\" ]] && return 0
+  [[ "$input" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && sid=${BASH_REMATCH[1]}
+  [[ "$input" =~ \"(file_path|absolute_path|path)\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && file=${BASH_REMATCH[2]}
   case "$file" in
     "$cc"/projects/*/memory/*) harness="Claude Code" ;;
     "$HOME"/.qwen/memory/*|"$HOME"/.qwen/projects/*/memory/*) harness="Qwen Code" ;;
-    *) return 1 ;;
+    *) return 0 ;;
   esac
-  [[ "$input" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"Read\" ]] && return 0
   seen="$STATE_DIR/hints/${sid:-nosession}"
   if [[ -n "$sid" ]]; then
     grep -qxF native-memory "$seen" 2>/dev/null && return 0
     mkdir -p "$STATE_DIR/hints"; echo native-memory >> "$seen"
+    find "$STATE_DIR/hints" -type f -mtime +7 -delete 2>/dev/null
   fi
   [[ "$input" =~ \"cwd\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && cwd=${BASH_REMATCH[1]}
   target="the project's CORE.md (memory-3layer path project)"
   [[ -n "$cwd" && -d "$cwd" ]] && key=$(cd "$cwd" && project_key "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" 2>/dev/null) \
     && in_scope "$key" && target="$HOME_DIR/projects/$key/CORE.md"
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$(json_escape "This is $harness's own memory: a cache on this machine, which another machine or another agent will not see. The write goes through. What must last goes into memory-3layer as well: a fact about the project into $target, about the user into IDENTITY.md at their word. (Said once a session.)")"
-}
-
-cmd_hint() {
-  # PreToolUse hook on reading or editing a file: the rules CORE.md keeps for that path,
-  # once a session. A rule that matters for some files only stays out of the brief and
-  # still reaches the agent when it is needed. A rule whose path changed in git after the
-  # rule was written is marked: the code may have moved on.
-  local input="" sid="" file="" dir root key pd rel seen out="" line rev n h
-  [[ -t 0 ]] || IFS= read -r -d '' -t 1 input || true
-  [[ "$input" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && sid=${BASH_REMATCH[1]}
-  # A subagent's hooks carry the session_id of the agent that started it: what that agent
-  # was told, the subagent was not, so each agent has its own record of what it was told.
-  [[ -z "$sid" ]] || [[ ! "$input" =~ \"agent_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] || sid+=".${BASH_REMATCH[1]}"
-  [[ "$input" =~ \"(file_path|absolute_path|path)\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && file=${BASH_REMATCH[2]}
-  [[ -n "$file" && "$file" != *\\* ]] || return 0
-  [[ "$file" == /* ]] || { [[ "$input" =~ \"cwd\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && file="${BASH_REMATCH[1]}/$file"; }
-  native_memory_hint "$input" "$file" "$sid" && return 0
-  dir=$(dirname "$file")
-  while [[ ! -d "$dir" && "$dir" != / ]]; do dir=$(dirname "$dir"); done
-  root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 0
-  key=$(project_key "$root" 2>/dev/null) || return 0
-  in_scope "$key" || return 0
-  pd="$HOME_DIR/projects/$key"
-  [[ -f "$pd/CORE.md" ]] && grep -qF '[path:' "$pd/CORE.md" || return 0
-  dir=$(cd "$dir" && pwd -P); root=$(cd "$root" && pwd -P)
-  rel="${dir#"$root"}/$(basename "$file")"; rel=${rel#/}
-  seen="$STATE_DIR/hints/${sid:-nosession}"
-  while IFS= read -r line; do
-    h=$(printf '%s\t%s' "$key" "$line" | cksum | cut -d' ' -f1)
-    [[ -n "$sid" ]] && grep -qxF "$h" "$seen" 2>/dev/null && continue
-    [[ -z "$sid" ]] || { mkdir -p "$STATE_DIR/hints"; echo "$h" >> "$seen"; }
-    rev=$(rule_rev "$pd" "$line")
-    if [[ -n "$rev" ]] && git -C "$root" cat-file -e "$rev^{commit}" 2>/dev/null; then
-      n=$(git -C "$root" rev-list --count "$rev..HEAD" -- "$rel" 2>/dev/null)
-      [[ "${n:-0}" == 0 ]] || line+=" (written at $rev; $rel changed in $n commits since: check this against the code, and rewrite the rule if it no longer holds)"
-    fi
-    out+="${out:+$'\n'}$line"
-  done < <(path_rules "$pd/CORE.md" "$rel")
-  find "$STATE_DIR/hints" -type f -mtime +7 -delete 2>/dev/null
-  [[ -n "$out" ]] || return 0
-  out="Rules from $pd/CORE.md for $rel (said once a session):"$'\n'"$out"
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$(json_escape "$out")"
 }
 
 bound_elsewhere() {
@@ -533,7 +469,7 @@ The text goes on stdin as a quoted heredoc. In echo "..." the shell runs \`...\`
   <text>
   EOF
 Journals are written only through these commands. Keep next current as you work: a compaction comes without a warning, and what is not in the journal by then is left to the summary. note is what was done and learned, decision is a choice and why, next is only the step ahead (the index shows its start). A checkpoint is the state of the whole task, which then stands for the older records in task show: write it when told one is due, and when the task is handed over (the session is ending, a stage is done). Files a task needs beyond this session go in the directory task files prints. Before opening a task, look at the active ones: work that continues one is logged to it. Close a task in the session where its work ends, after what must outlive it has moved into CORE.md: one left open for later is rarely closed. A task whose goal has changed is closed with what was done, and a new one opened. The first line of the result given to close is what later sessions see in the list of closed tasks: one sentence on what now exists or is known.
-$pd/CORE.md is yours to edit freely: live extracts worth keeping, with the most important in its # Brief block. A rule needed only for some files goes outside the brief, in a line ending in [path: <glob>, ...]: it comes when such a file is read or edited. A pitfall, a decision or a fact about the project goes there when you learn it, not when the task closes: a long task may never close. Never write a secret value into memory; write secret://<name>.
+$pd/CORE.md is yours to edit freely: live extracts worth keeping, with the most important in its # Brief block. A pitfall, a decision or a fact about the project goes there when you learn it, not when the task closes: a long task may never close. Never write a secret value into memory; write secret://<name>.
 TEXT
 }
 
@@ -590,7 +526,7 @@ context_subagent() {
     b=$(tasks core brief 2>/dev/null </dev/null)
     [[ ! "$b" =~ [^[:space:]] ]] || printf '\nBrief from %s/CORE.md:\n%s\n' "$pd" "$b"
   fi
-  printf '\nYou are a subagent: do not write to memory (no memory-3layer task log, no edits to CORE.md or IDENTITY.md). What is worth keeping, a pitfall, a decision, a fact the code does not show, goes into your final report: the agent that started you records it. Rules for some files come when you read or edit them. More is found with memory-3layer search <words>. Never write a secret value anywhere; secret://<name> is a reference.\n'
+  printf '\nYou are a subagent: do not write to memory (no memory-3layer task log, no edits to CORE.md or IDENTITY.md). What is worth keeping, a pitfall, a decision, a fact the code does not show, goes into your final report: the agent that started you records it. More is found with memory-3layer search <words>. Never write a secret value anywhere; secret://<name> is a reference.\n'
   scope_text
 }
 
@@ -1493,7 +1429,7 @@ memory-3layer — agent memory that belongs to no harness
   refresh [--debounce]                          rebuild the search index
   hooks [--days N]                              what the hooks did on this machine: runs, failures, what followed each compaction
   guard                                         PreToolUse hook: block secrets, allow the data dir
-  hint                                          PreToolUse hook: the CORE.md rules marked [path: ...] for the file touched
+  hint                                          PreToolUse hook: a word on writing into the harness's own memory
   secret <command>                              local secret store: put, list, run, scan...
   hub init|upgrade <clone dir> | add <name> <remote> --login <login> | contact rm <clone dir> <login>   memory hubs: docs/hub.md
   task open|log|resume|show|files|list|close|redact   task journals; open, log and close take text on stdin: docs/tasks.md

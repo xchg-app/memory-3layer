@@ -8,8 +8,7 @@
       { "hooks": [ { "type": "command", "command": "bash \"${PLUGIN_ROOT}/bin/memory-3layer\" context --part subagent", "timeout": 15 } ] }
     ],
     "PreToolUse": [
-      { "matcher": "Bash|apply_patch|Edit|Write", "hooks": [ { "type": "command", "command": "bash \"${PLUGIN_ROOT}/bin/memory-3layer\" guard", "timeout": 15 } ] },
-      { "matcher": "Edit|Write", "hooks": [ { "type": "command", "command": "bash \"${PLUGIN_ROOT}/bin/memory-3layer\" hint", "timeout": 10 } ] }
+      { "matcher": "Bash|apply_patch|Edit|Write", "hooks": [ { "type": "command", "command": "bash \"${PLUGIN_ROOT}/bin/memory-3layer\" guard", "timeout": 15 } ] }
     ],
     "PostToolUse": [
       { "matcher": "Bash|apply_patch|Edit|Write", "hooks": [ { "type": "command", "command": "bash \"${PLUGIN_ROOT}/bin/memory-3layer\" sync tick 60", "timeout": 10 } ] }
