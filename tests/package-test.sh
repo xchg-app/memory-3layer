@@ -73,7 +73,7 @@ for f in .qwen-plugin/plugin.json .qwen-plugin/marketplace.json hooks/hooks.json
 done
 for f in "$W"/.qwen-plugin/plugin.json "$W"/.qwen-plugin/marketplace.json "$W"/hooks/hooks.json; do python3 -m json.tool "$f" >/dev/null; ok "qwen: valid json ${f##*/}" $? 0; done
 ok "qwen: no Claude variable in hooks" "$(grep -c CLAUDE_PLUGIN "$W/hooks/hooks.json")" 0
-ok "qwen: plugin root in hooks" "$(grep -c QWEN_PLUGIN_ROOT "$W/hooks/hooks.json")" 6
+ok "qwen: plugin root in hooks" "$(grep -c QWEN_PLUGIN_ROOT "$W/hooks/hooks.json")" 7
 ok "qwen: no Claude manifest" "$(test -e "$W/.claude-plugin"; echo $?)" 1
 ok "qwen: no Codex manifest" "$(test -e "$W/.codex-plugin" -o -e "$W/.agents"; echo $?)" 1
 ok "qwen: same version" "$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$W/.qwen-plugin/plugin.json")" "$v"

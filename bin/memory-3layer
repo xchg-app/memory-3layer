@@ -386,6 +386,69 @@ cmd_tick_notes() {
   printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"%s"}}\n' "$(json_escape "$out")"
 }
 
+path_rules() {
+  # path_rules <CORE.md> <path from the repository root>: the lines of CORE.md that carry
+  # [path: <glob>, ...] matching the path. A glob ending in / takes everything under it.
+  local core=$1 rel=$2 line spec g
+  while IFS= read -r line; do
+    spec=${line#*\[path:}; spec=${spec%%\]*}
+    while IFS= read -r g; do
+      g=${g#"${g%%[![:space:]]*}"}; g=${g%"${g##*[![:space:]]}"}; g=${g#./}
+      [[ -n "$g" ]] || continue
+      [[ "$g" == */ ]] && g+='*'
+      # shellcheck disable=SC2053 # the glob is meant to match
+      if [[ "$rel" == $g ]]; then printf '%s\n' "$line"; break; fi
+    done <<< "${spec//,/$'\n'}"
+  done < <(grep -F '[path:' "$core")
+}
+
+rule_rev() {
+  # rule_rev <project dir> <line>: the code revision the line was last written at, from
+  # the diffs in CORE.log. Empty when the log doesn't have it.
+  cat "$1"/CORE.log.*.md 2>/dev/null | L="+$2" awk '
+    /^## / { r = ""; for (i = 1; i <= NF; i++) if ($i ~ /^r:/) r = substr($i, 3) }
+    $0 == ENVIRON["L"] && r != "" { last = r }
+    END { print last }' | tr -d +
+}
+
+cmd_hint() {
+  # PreToolUse hook on reading or editing a file: the rules CORE.md keeps for that path,
+  # once a session. A rule that matters for some files only stays out of the brief and
+  # still reaches the agent when it is needed. A rule whose path changed in git after the
+  # rule was written is marked: the code may have moved on.
+  local input="" sid="" file="" dir root key pd rel seen out="" line rev n h
+  [[ -t 0 ]] || IFS= read -r -d '' -t 1 input || true
+  [[ "$input" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && sid=${BASH_REMATCH[1]}
+  [[ "$input" =~ \"(file_path|absolute_path|path)\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && file=${BASH_REMATCH[2]}
+  [[ -n "$file" && "$file" != *\\* ]] || return 0
+  [[ "$file" == /* ]] || { [[ "$input" =~ \"cwd\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && file="${BASH_REMATCH[1]}/$file"; }
+  dir=$(dirname "$file")
+  while [[ ! -d "$dir" && "$dir" != / ]]; do dir=$(dirname "$dir"); done
+  root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 0
+  key=$(project_key "$root" 2>/dev/null) || return 0
+  in_scope "$key" || return 0
+  pd="$HOME_DIR/projects/$key"
+  [[ -f "$pd/CORE.md" ]] && grep -qF '[path:' "$pd/CORE.md" || return 0
+  dir=$(cd "$dir" && pwd -P); root=$(cd "$root" && pwd -P)
+  rel="${dir#"$root"}/$(basename "$file")"; rel=${rel#/}
+  seen="$STATE_DIR/hints/${sid:-nosession}"
+  while IFS= read -r line; do
+    h=$(printf '%s\t%s' "$key" "$line" | cksum | cut -d' ' -f1)
+    [[ -n "$sid" ]] && grep -qxF "$h" "$seen" 2>/dev/null && continue
+    [[ -z "$sid" ]] || { mkdir -p "$STATE_DIR/hints"; echo "$h" >> "$seen"; }
+    rev=$(rule_rev "$pd" "$line")
+    if [[ -n "$rev" ]] && git -C "$root" cat-file -e "$rev^{commit}" 2>/dev/null; then
+      n=$(git -C "$root" rev-list --count "$rev..HEAD" -- "$rel" 2>/dev/null)
+      [[ "${n:-0}" == 0 ]] || line+=" (written at $rev; $rel changed in $n commits since: check this against the code, and rewrite the rule if it no longer holds)"
+    fi
+    out+="${out:+$'\n'}$line"
+  done < <(path_rules "$pd/CORE.md" "$rel")
+  find "$STATE_DIR/hints" -type f -mtime +7 -delete 2>/dev/null
+  [[ -n "$out" ]] || return 0
+  out="Rules from $pd/CORE.md for $rel (said once a session):"$'\n'"$out"
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$(json_escape "$out")"
+}
+
 bound_elsewhere() {
   # bound_elsewhere <task> — the project this session is bound to, when the task is
   # active there and not in the project of the current directory. An agent that has
@@ -424,7 +487,7 @@ tasks() {
   fi
   MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" \
     MEMORY_3LAYER_PROJECT="$(project_dir)" MEMORY_3LAYER_KEY="$(project_key)" MEMORY_3LAYER_REV="$rev" MEMORY_3LAYER_MEMBERS="$members" \
-    TASK_STALE_DAYS="${TASK_STALE_DAYS:-7}" TASK_IDLE_DAYS="${TASK_IDLE_DAYS:-14}" TASK_IDLE_ASK_DAYS="${TASK_IDLE_ASK_DAYS:-7}" CORE_BRIEF_BYTES="${CORE_BRIEF_BYTES:-5000}" \
+    TASK_STALE_DAYS="${TASK_STALE_DAYS:-7}" TASK_IDLE_DAYS="${TASK_IDLE_DAYS:-14}" TASK_IDLE_ASK_DAYS="${TASK_IDLE_ASK_DAYS:-7}" CORE_BRIEF_CHARS="${CORE_BRIEF_CHARS:-${CORE_BRIEF_BYTES:-3500}}" \
     CORE_SOFT_BYTES="${CORE_SOFT_BYTES:-40000}" CORE_HARD_BYTES="${CORE_HARD_BYTES:-80000}" \
     bash "$SELF_DIR/memory-tasks.sh" "$@"
 }
@@ -443,7 +506,7 @@ The text goes on stdin as a quoted heredoc. In echo "..." the shell runs \`...\`
   <text>
   EOF
 Journals are written only through these commands. Keep next current as you work: a compaction comes without a warning, and what is not in the journal by then is left to the summary. note is what was done and learned, decision is a choice and why, next is only the step ahead (the index shows its start). A checkpoint is the state of the whole task, which then stands for the older records in task show: write it when told one is due, and when the task is handed over (the session is ending, a stage is done). Files a task needs beyond this session go in the directory task files prints. Before opening a task, look at the active ones: work that continues one is logged to it. Close a task in the session where its work ends, after what must outlive it has moved into CORE.md: one left open for later is rarely closed. A task whose goal has changed is closed with what was done, and a new one opened. The first line of the result given to close is what later sessions see in the list of closed tasks: one sentence on what now exists or is known.
-$pd/CORE.md is yours to edit freely: live extracts worth keeping, with the most important in its # Brief block. A pitfall, a decision or a fact about the project goes there when you learn it, not when the task closes: a long task may never close. Never write a secret value into memory; write secret://<name>.
+$pd/CORE.md is yours to edit freely: live extracts worth keeping, with the most important in its # Brief block. A rule needed only for some files goes outside the brief, in a line ending in [path: <glob>, ...]: it comes when such a file is read or edited. A pitfall, a decision or a fact about the project goes there when you learn it, not when the task closes: a long task may never close. Never write a secret value into memory; write secret://<name>.
 TEXT
 }
 
@@ -1383,11 +1446,12 @@ memory-3layer — agent memory that belongs to no harness
   refresh [--debounce]                          rebuild the search index
   hooks [--days N]                              what the hooks did on this machine: runs, failures, what followed each compaction
   guard                                         PreToolUse hook: block secrets, allow the data dir
+  hint                                          PreToolUse hook: the CORE.md rules marked [path: ...] for the file touched
   secret <command>                              local secret store: put, list, run, scan...
   hub init|upgrade <clone dir> | add <name> <remote> --login <login> | contact rm <clone dir> <login>   memory hubs: docs/hub.md
   task open|log|resume|show|files|list|close|redact   task journals; open, log and close take text on stdin: docs/tasks.md
   state                                         active and recently closed tasks (same as task list)
-  core init | stash <title> | brief             CORE.md: put a project on it, archive a part, see the brief
+  core init | stash <title> | brief [--all]     CORE.md: put a project on it, archive a part, see the brief
 USAGE
 }
 
@@ -1439,6 +1503,7 @@ case "$cmd" in
   assign) cmd_assign "$@" ;;
   search) cmd_search_logged "$@" ;;
   refresh) cmd_refresh "$@" ;;
+  hint) cmd_hint ;;
   guard) MEMORY_3LAYER_SCOPE_HERE="$SCOPE_HERE" MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" guard ;;
   secret) MEMORY_3LAYER_PROJECT_KEY="$(project_key 2>/dev/null)" MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" "$@" ;;
   ''|-h|--help|help) usage ;;

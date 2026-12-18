@@ -29,7 +29,8 @@ CHECKPOINT_DUE="${TASK_CHECKPOINT_BYTES:-40000}"
 CHECKPOINT_MAX="${TASK_CHECKPOINT_MAX_BYTES:-10000}"
 # A longer next is taken for a report on what was done; 0 turns the hint off.
 NEXT_CHARS="${TASK_NEXT_CHARS:-300}"
-BRIEF_BYTES="${CORE_BRIEF_BYTES:-5000}"
+# Characters, so a brief in any language gets the same room. The older byte setting is read as characters.
+BRIEF_CHARS="${CORE_BRIEF_CHARS:-${CORE_BRIEF_BYTES:-3500}}"
 CORE_SOFT="${CORE_SOFT_BYTES:-40000}"
 CORE_HARD="${CORE_HARD_BYTES:-80000}"
 # The list of closed tasks a session starts with: bytes for the whole list, characters
@@ -113,6 +114,19 @@ chars() {
   local LC_ALL=C s=$1
   s=${s//[$'\x80'-$'\xbf']/}
   REPLY=${#s}
+}
+
+head_chars() {
+  # head_chars <text> <n>: the first <n> characters of the text and … in REPLY, or the
+  # text when it is no longer. Counted in any locale, never ending inside a UTF-8 character.
+  local LC_ALL=C s=$1 i b n=0
+  chars "$s"; if (( REPLY <= $2 )); then REPLY=$s; return 0; fi
+  for (( i = 0; i < ${#s}; i++ )); do
+    b=${s:i:1}
+    [[ "$b" == [$'\x80'-$'\xbf'] ]] || n=$((n + 1))
+    (( n <= $2 )) || break
+  done
+  REPLY="${s:0:i}…"
 }
 
 fit() {
@@ -512,24 +526,64 @@ cmd_redact() {
 
 # --- CORE.md ------------------------------------------------------------------
 
-brief() {
-  # The # Brief block, without template comments, cut to the limit at a line end.
-  # Prints nothing if there is none. The notice is part of the output, so a cut can't
-  # go unnoticed.
-  local text cut
+brief_text() {
+  # The # Brief block whole, without template comments. Empty if there is none.
   [[ -f "$CORE" ]] || return 0
-  text=$(awk '
+  awk '
     /^# Brief[[:space:]]*$/ { on = 1; next }
     on && /^# / { exit }
     on && /^[[:space:]]*<!--.*-->[[:space:]]*$/ { next }
-    on { print }' "$CORE")
+    on { print }' "$CORE"
+}
+
+brief_over() {
+  # The characters of the brief in REPLY; true when that is over the limit.
+  local text; text=$(brief_text)
+  chars "$text"; (( REPLY > BRIEF_CHARS ))
+}
+
+brief() {
+  # The # Brief block within BRIEF_CHARS. Past the limit it is fitted by whole items,
+  # not cut at a byte: an item is a line with the indented lines under it. Items are
+  # kept from the top while they fit, as the most important go first; a line written at
+  # the user's word is kept wherever it is. What is left out is named, and the notice is
+  # part of the output, so a cut can't go unnoticed.
+  local text all=${1:-}
+  text=$(brief_text)
   [[ "$text" =~ [^[:space:]] ]] || return 0
-  if [[ $(printf '%s' "$text" | wc -c) -le $BRIEF_BYTES ]]; then
-    printf '%s\n' "$text"
-  else
-    cut=$(printf '%s' "$text" | head -c "$BRIEF_BYTES" | sed '$d')
-    printf '%s\n\nBRIEF CUT: the # Brief block of %s is over %d bytes, so the rest is missing above. Shorten it now.\n' "$cut" "$CORE" "$BRIEF_BYTES"
-  fi
+  chars "$text"
+  if [[ "$all" == --all ]] || (( REPLY <= BRIEF_CHARS )); then printf '%s\n' "$text"; return 0; fi
+  local total=$REPLY items=() user=() line i n reserve=0 used=0 stop=0 out="" left=() shown="" k=0
+  while IFS= read -r line; do
+    if [[ ${#items[@]} -gt 0 && ( -z "$line" || "$line" =~ ^[[:space:]] ) ]]; then
+      items[${#items[@]}-1]+=$'\n'$line
+    else
+      items+=("$line")
+    fi
+  done <<< "$text"
+  for i in "${!items[@]}"; do
+    if printf '%s\n' "${items[$i]}" | grep -qE "$USER_MARK"; then
+      user[$i]=1; chars "${items[$i]}"; reserve=$((reserve + REPLY + 1))
+    fi
+  done
+  for i in "${!items[@]}"; do
+    chars "${items[$i]}"; n=$((REPLY + 1))
+    if [[ -n "${user[$i]:-}" ]]; then out+=${items[$i]}$'\n'; continue; fi
+    if (( ! stop && used + n + reserve <= BRIEF_CHARS )); then
+      out+=${items[$i]}$'\n'; used=$((used + n))
+    else
+      stop=1; [[ "${items[$i]}" =~ [^[:space:]] ]] && left+=("${items[$i]%%$'\n'*}")
+    fi
+  done
+  for line in "${left[@]}"; do
+    k=$((k + 1)); (( k <= 6 )) || break
+    line=${line#"${line%%[![:space:]-]*}"}
+    head_chars "$line" 50; line=$REPLY
+    shown+="${shown:+ | }$line"
+  done
+  (( ${#left[@]} <= 6 )) || shown+=" | and $(( ${#left[@]} - 6 )) more"
+  printf '%s\nBRIEF CUT: the # Brief block of %s has %d characters, over the limit of %d, so %d of its lines are left out above: %s. memory-3layer core brief --all prints it whole. Shorten it now: a rule needed only for some files goes into a line with [path: <path or glob>] outside the brief, which comes when those files are touched; move the rest below the brief or out with memory-3layer core stash.\n' \
+    "$out" "$CORE" "$total" "$BRIEF_CHARS" "${#left[@]}" "$shown"
 }
 
 core_notes() {
@@ -620,7 +674,7 @@ cmd_context() {
     fi
     act=$(fit "$act" "$((left > 0 ? left : 0))" "  (more than fit here: memory-3layer state)"); chars "$act"; left=$((left - REPLY))
     if [[ -n "$b" ]]; then
-      bb=$(fit "$bb" "$((left > 0 ? left : 0))" "BRIEF CUT to fit the session context: memory-3layer core brief prints it whole. Run it before work that depends on the rules of this project.")
+      bb=$(fit "$bb" "$((left > 0 ? left : 0))" "BRIEF CUT to fit the session context: memory-3layer core brief --all prints it whole. Run it before work that depends on the rules of this project.")
     fi
     chars "$bb"; left=$((left - REPLY))
     if [[ -n "$s" ]] && (( ! first )); then
@@ -658,8 +712,8 @@ cmd_core() {
     init) core_init "$@" ;;
     stash) core_stash "$@" ;;
     log) core_log ;;
-    brief) brief ;;
-    *) die "usage: core init | stash <title> | brief" ;;
+    brief) brief "$@" ;;
+    *) die "usage: core init | stash <title> | brief [--all]" ;;
   esac
 }
 
@@ -728,6 +782,12 @@ core_log() {
     if [[ -n "$gone" ]]; then
       mkdir -p "$STATE/notices"
       printf 'CORE.md: a line written at the user'"'"'s word is gone or changed. Such a line is not removed, changed or archived without their permission. If you had it, fine; if not, put it back and ask. Lines: %s\n' "$(printf '%s' "$gone" | paste -sd'|' - | sed 's/|/ | /g')" >> "$STATE/notices/$id"
+    fi
+    # Told to the agent that made the change, while it is fresh: a session that only
+    # finds the brief cut at its start has other work and tends to leave it.
+    if brief_over; then
+      mkdir -p "$STATE/notices"
+      printf 'CORE.md: its # Brief is now %d characters, over the limit of %d, and sessions get it with lines left out from the end (lines written at the user'"'"'s word are kept). You just changed CORE.md: shorten the brief now, before going on. A rule needed only for some files goes into a line with [path: <path or glob>] outside the brief: it comes when those files are touched. Move the rest below the brief, or out with memory-3layer core stash.\n' "$REPLY" "$BRIEF_CHARS" >> "$STATE/notices/$id"
     fi
   fi
   cp "$CORE" "$snap"

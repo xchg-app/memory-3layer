@@ -49,11 +49,15 @@ hasnt "the rest of CORE.md isn't" "$(m context </dev/null)" "old goal"
 hasnt "template comment isn't" "$(m core brief)" "<!--"
 printf -- '# Brief\n%s\n# Rest\nx\n' "$(for i in $(seq 1 60); do echo "строка номер $i с небольшим текстом"; done)" > "$T/big"
 cp "$P/CORE.md" "$T/core.bak"; cp "$T/big" "$P/CORE.md"
-out=$(CORE_BRIEF_BYTES=200 m core brief)
+sed -i.b 's/^строка номер 50 .*/& [user 2026-12-18]/' "$P/CORE.md"; rm -f "$P/CORE.md.b"
+out=$(CORE_BRIEF_CHARS=200 m core brief)
 has "over the limit: says so" "$out" "BRIEF CUT"
 has "over the limit: keeps the start" "$out" "строка номер 1 "
-hasnt "over the limit: cut at a line end" "$out" "строка номер 60"
+hasnt "over the limit: whole lines from the top" "$out" "строка номер 40 "
+has "over the limit: a line at the user's word stays" "$out" "строка номер 50 с небольшим текстом [user"
+has "over the limit: names what is left out" "$out" "left out above: строка номер 5 "
 ok "over the limit: valid utf-8" "$(printf '%s' "$out" | iconv -f utf-8 -t utf-8 >/dev/null 2>&1; echo $?)" 0
+has "--all gives it whole" "$(CORE_BRIEF_CHARS=200 m core brief --all)" "строка номер 40 "
 cp "$T/core.bak" "$P/CORE.md"
 has "soft limit warns" "$(CORE_SOFT_BYTES=10 m context </dev/null)" "CORE SOFT LIMIT"
 has "hard limit warns" "$(CORE_HARD_BYTES=10 m context </dev/null)" "CORE HARD LIMIT"
@@ -354,6 +358,25 @@ has "core log: the record is the diff" "$(cat "$P"/CORE.log.*.md)" "+- another f
 sleep 1.1; grep -v 'Never restart' "$P/CORE.md" > "$P/c.tmp"; mv "$P/c.tmp" "$P/CORE.md"
 has "core log: a user line that is gone is reported" "$(tick)" "Never restart the queue by hand"
 ok "core log: reported once" "$(tick)" ""
+
+# --- an overflowing brief is told to the agent that wrote it, at the write ---
+sleep 1.1; cp "$P/CORE.md" "$T/core.bak"
+python3 - "$P/CORE.md" <<'P'
+import sys
+p=sys.argv[1]; s=open(p).read().replace("# Brief\n","# Brief\n"+"- длинное правило проекта\n"*20,1); open(p,"w").write(s)
+P
+has "brief over the limit: said at the write" "$(CORE_BRIEF_CHARS=200 tick)" "You just changed CORE.md"
+
+# --- a rule marked [path: ...] comes when that path is touched, once a session ---
+mkdir -p "$R/tools"; echo a > "$R/tools/pub.sh"; git -C "$R" add tools; git -C "$R" -c user.name=t -c user.email=t@t commit -q -m tools
+sleep 1.1; printf -- '- Publish only over SSH. [path: tools/, docs/*.md]\n' >> "$P/CORE.md"; tick >/dev/null
+hint() { printf '{"session_id":"%s","tool_name":"Read","tool_input":{"file_path":"%s"}}' "$1" "$2" | m hint; }
+has "path rule: given for a file under it" "$(hint s-h "$R/tools/pub.sh")" "Publish only over SSH"
+ok "path rule: once a session" "$(hint s-h "$R/tools/pub.sh")" ""
+ok "path rule: not for another path" "$(hint s-h2 "$R/README.md")" ""
+echo b > "$R/tools/pub.sh"; git -C "$R" -c user.name=t -c user.email=t@t commit -qam change
+has "path rule: a path changed since is marked" "$(hint s-h3 "$R/tools/pub.sh")" "changed in 1 commits since"
+cp "$T/core.bak" "$P/CORE.md"; tick >/dev/null
 
 # --- a part of the context stays within what a harness gives the agent whole ---
 len() { python3 -c 'import json,sys; print(len(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"]))'; }

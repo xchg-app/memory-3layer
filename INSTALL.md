@@ -91,7 +91,7 @@ The session-start hook refreshes the text index at most every 6 hours. Vectors a
 | Variable | Default | Meaning |
 |---|---|---|
 | `MEMORY_3LAYER_HOME` | `~/.local/share/memory-3layer` | data directory |
-| `CORE_BRIEF_BYTES` | 5000 | how much of `# Brief` goes into a session |
+| `CORE_BRIEF_CHARS` | 3500 | characters of `# Brief` that go into a session (`CORE_BRIEF_BYTES`, its name before 8.1, is read as characters) |
 | `CORE_SOFT_BYTES` | 40000 | suggest moving parts of `CORE.md` to the archive |
 | `CORE_HARD_BYTES` | 80000 | ask to do it before other work |
 | `TASK_CHECKPOINT_BYTES` | 40000 | records logged in a task before a checkpoint is asked for |

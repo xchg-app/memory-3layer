@@ -5,7 +5,8 @@
       { "hooks": [ { "type": "command", "command": "bash \"${QWEN_PLUGIN_ROOT}/scripts/session-start.sh\"", "timeout": 60 } ] }
     ],
     "PreToolUse": [
-      { "matcher": "Read|Write|Edit|Bash", "hooks": [ { "type": "command", "command": "bash \"${QWEN_PLUGIN_ROOT}/bin/memory-3layer\" guard", "timeout": 15 } ] }
+      { "matcher": "Read|Write|Edit|Bash", "hooks": [ { "type": "command", "command": "bash \"${QWEN_PLUGIN_ROOT}/bin/memory-3layer\" guard", "timeout": 15 } ] },
+      { "matcher": "Read|Write|Edit", "hooks": [ { "type": "command", "command": "bash \"${QWEN_PLUGIN_ROOT}/bin/memory-3layer\" hint", "timeout": 10 } ] }
     ],
     "PostToolUse": [
       { "matcher": "Write|Edit|Bash", "hooks": [ { "type": "command", "command": "bash \"${QWEN_PLUGIN_ROOT}/bin/memory-3layer\" sync tick 60", "timeout": 10 } ] }

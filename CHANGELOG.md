@@ -1,5 +1,12 @@
 # Changelog
 
+## v8.1.0 — 2026-12-18 — A brief that fits
+
+- A rule of `CORE.md` that matters only for some files goes into a line with `[path: <glob>, ...]`, outside `# Brief`. The new `hint` hook gives it to the agent when such a file is read or edited, once a session, marked when the file changed in git after the rule was written. A brief no longer has to hold everything.
+- `# Brief` is limited in characters, `CORE_BRIEF_CHARS`, 3500: the 5000 bytes before held about 2,700 Russian characters. `CORE_BRIEF_BYTES` is read as characters.
+- Past the limit the brief is fitted by whole lines from the top instead of cut at a byte. A line written at the user's word is kept wherever it stands, and the lines left out are named. `core brief --all` prints it whole.
+- When `CORE.md` changes and its brief is over the limit, the agent that changed it is told at once: the session that found it cut at its start was not the one that made it so, and left it. In one month briefs overflowed in four projects of one machine.
+
 ## v8.0.11 — 2026-12-17 — Two faults in what `task show` shows
 
 - A task name used again within a month: `task show <name>` gave the first closed journal with that name, not the latest.
