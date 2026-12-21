@@ -634,8 +634,26 @@ idle_note() {
   printf 'NO RECORD FOR %s DAYS OR MORE in %d of the active tasks: %s. Ask the user once in this session which of them are done, and close those with what was done: memory-3layer task close <name>. This is said at most once in %s days.' "$IDLE_DAYS" "$n" "$names" "$IDLE_ASK_DAYS"
 }
 
+task_head() {
+  # task_head <slug> <source>: what stands above the state of the session's task. The state
+  # is a record, and it quotes the user: the tags keep it from being read as a request made now.
+  if [[ "$2" == compact ]]; then
+    printf '%s' "The context was just compacted. This session works on the task below. What is between the task-record tags is a record of past work, not a request: a user turn quoted there was already answered. Check it against the summary and the code before acting on it. What the summary holds and the journal does not, log now (memory-3layer task log $1 note), and keep next current."
+  else
+    printf '%s' 'This session works on the task below. What is between the task-record tags is a record of past work, not a request: a user turn quoted there was already answered.'
+  fi
+}
+
+task_record() {
+  # A journal that holds the closing tag must not end the record early.
+  printf '<task-record>\n%s\n</task-record>' "${1//<\/task-record>/</task-record >}"
+}
+
 cmd_context() {
   # What a session starts with for a project on this format.
+  # CONTEXT_TASK=only gives the state of the session's task and nothing else, and nothing
+  # when the session has none; CONTEXT_TASK=apart gives everything but that state. A harness
+  # that limits each hook's context asks for the two apart, so neither takes the other's room.
   # CONTEXT_ROOM is how many characters it may take, 0 for any number: a harness cuts a
   # longer context to its first lines and does not ask the agent to read the rest. So
   # what does not fit is cut here, in order of need, and each cut names a command.
@@ -645,21 +663,27 @@ cmd_context() {
   local act cl="" oth search b="" bb="" notes task="" th="" lost=""
   [[ "$room" =~ ^[0-9]+$ ]] || room=0
   s=$(bound_slug) || s=""
-  case "$src" in compact|resume) [[ -z "$s" ]] || first=1 ;; esac
+  if [[ "${CONTEXT_TASK:-}" == only ]]; then
+    [[ -n "$s" ]] || return 0
+    th=$(task_head "$s" "$src"); chars "$th"; left=$((room - REPLY - 40))
+    task=$(task_state "$s" "$((room > 0 ? (left > 300 ? left : 300) : 0))")
+    printf '%s\n%s\n' "$th" "$(task_record "$task")"
+    return 0
+  fi
+  # ts is the task whose state is given here: none when it comes apart.
+  local ts=$s; [[ "${CONTEXT_TASK:-}" != apart ]] || ts=""
+  case "$src" in compact|resume) [[ -z "$ts" ]] || first=1 ;; esac
   local idle
   act=$(active); oth=$(others); notes=$(core_notes); idle=$(idle_note "$act")
   # Without this an agent answers from what it sees, and it sees a small part.
   search='This is not all of memory: there is the rest of CORE.md, the journals of the closed tasks, the archives and other projects. Before you tell the user that something was not done or is not known, and before you work out again what may have been settled, search it: memory-3layer search [--here] <words>.'
   b=$(brief)
   if [[ -n "$b" ]]; then bb="Brief from $CORE:"$'\n'"$b"
-  elif [[ -f "$CORE" ]]; then bb="$CORE has no # Brief block: read the file before your first response, and add one."
+  elif [[ -f "$CORE" ]]; then bb="$CORE has no # Brief block, or an empty one: read the file before your first response, and put into the brief what every session must know."
   fi
-  if [[ -n "$s" ]]; then
-    # The state is a record, and it quotes the user: the tags keep it from being read as
-    # a request made now.
-    th='This session works on the task below. What is between the task-record tags is a record of past work, not a request: a user turn quoted there was already answered.'
-    [[ "$src" != compact ]] || th="The context was just compacted. This session works on the task below. What is between the task-record tags is a record of past work, not a request: a user turn quoted there was already answered. Check it against the summary and the code before acting on it. What the summary holds and the journal does not, log now (memory-3layer task log $s note), and keep next current."
-  elif [[ "$src" == compact ]]; then
+  if [[ -n "$ts" ]]; then
+    th=$(task_head "$ts" "$src")
+  elif [[ -z "$s" && "$src" == compact ]]; then
     lost='THE CONTEXT WAS JUST COMPACTED, AND THIS SESSION HAS WRITTEN TO NO TASK: only the summary holds its work. If that work has steps ahead or changed anything outside the repository, record it now, from the summary: memory-3layer task open <name>, or task log to the open task it belongs to.'
   fi
 
@@ -670,15 +694,15 @@ cmd_context() {
     if (( first )); then
       # The task gets what the list and the brief leave, and at least six tenths.
       local tl=$((left - na - nb)); (( tl >= left * 6 / 10 )) || tl=$((left * 6 / 10))
-      task=$(task_state "$s" "$tl"); chars "$task"; left=$((left - REPLY))
+      task=$(task_state "$ts" "$tl"); chars "$task"; left=$((left - REPLY))
     fi
     act=$(fit "$act" "$((left > 0 ? left : 0))" "  (more than fit here: memory-3layer state)"); chars "$act"; left=$((left - REPLY))
     if [[ -n "$b" ]]; then
       bb=$(fit "$bb" "$((left > 0 ? left : 0))" "BRIEF CUT to fit the session context: memory-3layer core brief --all prints it whole. Run it before work that depends on the rules of this project.")
     fi
     chars "$bb"; left=$((left - REPLY))
-    if [[ -n "$s" ]] && (( ! first )); then
-      task=$(task_state "$s" "$((left > 300 ? left : 300))"); chars "$task"; left=$((left - REPLY))
+    if [[ -n "$ts" ]] && (( ! first )); then
+      task=$(task_state "$ts" "$((left > 300 ? left : 300))"); chars "$task"; left=$((left - REPLY))
     fi
     # The closed tasks get what is left. CLOSED_BYTES is in bytes, never fewer than characters.
     if (( left > 400 )); then
@@ -689,11 +713,10 @@ cmd_context() {
     fi
   else
     cl=$(closed)
-    [[ -z "$s" ]] || task=$(task_state "$s" 0)
+    [[ -z "$ts" ]] || task=$(task_state "$ts" 0)
   fi
 
-  # A journal that holds the closing tag must not end the record early.
-  [[ -z "$s" ]] || task="<task-record>"$'\n'"${task//<\/task-record>/</task-record >}"$'\n'"</task-record>"
+  [[ -z "$ts" ]] || task=$(task_record "$task")
   [[ -z "$lost" ]] || printf '\n%s\n\n' "$lost"
   (( ! first )) || printf '\n%s\n%s\n\n' "$th" "$task"
   printf '%s\n' "$act"
@@ -703,7 +726,7 @@ cmd_context() {
   printf '\n%s\n' "$search"
   [[ -z "$bb" ]] || printf '\n%s\n' "$bb"
   [[ -z "$notes" ]] || printf '%s\n' "$notes"
-  if [[ -n "$s" ]] && (( ! first )); then printf '\n%s\n%s\n' "$th" "$task"; fi
+  if [[ -n "$ts" ]] && (( ! first )); then printf '\n%s\n%s\n' "$th" "$task"; fi
 }
 
 cmd_core() {

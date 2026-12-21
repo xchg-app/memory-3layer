@@ -452,9 +452,10 @@ TEXT
 context_core() {
   # A project on task journals: everything that matters is in the text itself, because
   # a request to read a file can be skipped and injected context can't.
-  # $4 is the part asked for: with "project" the profile is left to the identity part,
-  # and the text is kept within CONTEXT_CHARS. $5 is how the session started.
-  local pd=$1 id=$2 session=$3 part=$4 source=$5 head tail="" room=0
+  # $4 is the part asked for: with "project" the profile is left to the identity part and
+  # the state of the session's task to the task part, and the text is kept within
+  # CONTEXT_CHARS. $5 is how the session started.
+  local pd=$1 id=$2 session=$3 part=$4 source=$5 head tail="" room=0 apart=""
   head="MEMORY-3LAYER ACTIVE. Anything that must survive a new machine or a different agent goes here, not into this harness's own memory, if it has one.
 
 Project: $(project_key)"
@@ -469,9 +470,21 @@ Project: $(project_key)"
     chars "$head$tail"; room=$((CONTEXT_CHARS - REPLY - 2))
     (( room >= 1500 )) || room=1500
   fi
+  [[ "$part" != project ]] || apart=apart
   printf '%s\n' "$head"
-  CONTEXT_ROOM=$room CONTEXT_SOURCE=$source tasks ${session:+--session "$session"} context
+  CONTEXT_ROOM=$room CONTEXT_SOURCE=$source CONTEXT_TASK=$apart tasks ${session:+--session "$session"} context
   printf '%s\n' "$tail"
+}
+
+context_task() {
+  # The state of the session's task as a part of its own, so that it and the brief don't
+  # take room from each other. Nothing for a session that works on no task.
+  local session=$1 source=$2 head room=0 t
+  head="MEMORY-3LAYER, the task of this session. Project: $(project_key)"
+  if [[ "$CONTEXT_CHARS" =~ ^[1-9][0-9]*$ ]]; then chars "$head"; room=$((CONTEXT_CHARS - REPLY - 2)); fi
+  t=$(CONTEXT_ROOM=$room CONTEXT_SOURCE=$source CONTEXT_TASK=only tasks ${session:+--session "$session"} context)
+  [[ "$t" =~ [^[:space:]] ]] || return 0
+  printf '%s\n%s\n' "$head" "$t"
 }
 
 context_identity() {
@@ -506,9 +519,10 @@ context_subagent() {
 }
 
 context_text() {
-  # context_text <session> <part: all|project|identity|subagent> <source>
+  # context_text <session> <part: all|project|task|identity|subagent> <source>
   local session=${1:-} part=${2:-all} source=${3:-}
   if [[ "$part" == identity ]]; then context_identity; return; fi
+  if [[ "$part" == task ]]; then context_task "$session" "$source"; return; fi
   if [[ "$part" == subagent ]]; then context_subagent; return; fi
   context_core "$(project_dir)" "$(identity_file)" "$session" "$part" "$source"
 }
@@ -610,12 +624,16 @@ cmd_hooks() {
       if ($4 == "-") next
       if ($2 == "PreCompact") {
         compactions++
-        if ($4 in pending) again++
+        if ($4 in pending) { if (pending[$4] == 2) after_resume++; else again++ }
         pending[$4] = 1
       } else if ($2 == "SessionStart" && ($4 in pending)) {
+        # After a manual compaction Claude Code reports a resume and then, within a minute,
+        # the start after a compaction. So a resume only waits: the compaction went
+        # unnoticed if no compact start of that session came before its next compaction.
         src = field($6, "source")
-        if (src == "compact") after_compact++; else if (src == "resume") after_resume++; else after_other++
-        delete pending[$4]
+        if (src == "compact") { after_compact++; delete pending[$4] }
+        else if (src == "resume") pending[$4] = 2
+        else { if (pending[$4] == 2) after_resume++; else after_other++; delete pending[$4] }
       }
     }
     END {
@@ -628,10 +646,10 @@ cmd_hooks() {
         print line
       }
       if (compactions) {
-        waiting = 0; for (s in pending) waiting++
+        waiting = 0; for (s in pending) { if (pending[s] == 2) after_resume++; else waiting++ }
         printf "\nCompactions: %d. The next session start of the same session said:\n", compactions
         printf "  compact  %d\n", after_compact
-        printf "  resume   %d  (compacted while idle: the session is not told its context was compacted)\n", after_resume
+        printf "  resume   %d  (no start after a compaction followed: compacted while idle, the session is not told)\n", after_resume
         if (after_other) printf "  other    %d\n", after_other
         if (again) printf "  none     %d  (another compaction came first)\n", again
         if (waiting) printf "  not yet  %d\n", waiting
@@ -724,7 +742,7 @@ context_log() {
 
 cmd_context() {
   # With --hook-format, or JSON naming a hook event on stdin, answer as a hook.
-  # --part project|identity gives one part, kept within CONTEXT_CHARS: a harness that
+  # --part project|task|identity gives one part, kept within CONTEXT_CHARS: a harness that
   # limits a hook's context runs one hook for each. Without it everything comes as one text.
   local format=text event=SessionStart input="" session="" part=all source=""
   while [[ $# -gt 0 ]]; do
@@ -734,7 +752,7 @@ cmd_context() {
     esac
     [[ $# -eq 0 ]] || shift
   done
-  case "$part" in all|project|identity|subagent) ;; *) die "context --part takes project, identity or subagent" ;; esac
+  case "$part" in all|project|task|identity|subagent) ;; *) die "context --part takes project, task, identity or subagent" ;; esac
   if [[ ! -t 0 ]]; then
     IFS= read -r -d '' -t 1 input || true
     if [[ "$input" =~ \"hook_event_name\"[[:space:]]*:[[:space:]]*\"([A-Za-z]+)\" ]]; then
@@ -748,6 +766,9 @@ cmd_context() {
     [[ ! "$CONTEXT_CHARS" =~ ^[1-9][0-9]*$ ]] || text=$(fit "$text" "$CONTEXT_CHARS" "CONTEXT CUT to fit: memory-3layer context --part subagent prints it whole.")
   elif [[ "$part" == identity ]]; then
     [[ -n "$text" ]] || { [[ "$format" != hook ]] || context_log "$event" "$session" "$part" "$source" ""; return 0; }
+  elif [[ "$part" == task ]]; then
+    # A session with no task has no such part, and no run of it to count.
+    [[ -n "$text" ]] || return 0
   else
     # The task index in this context is current, so what sync brought earlier is in it.
     take_arrived >/dev/null
@@ -1293,7 +1314,7 @@ memory-3layer — agent memory that belongs to no harness
 
   path [home|secrets|config|state|identity|project] where things live (default: project)
   key [dir]                                     the project's stable key
-  context [--part project|identity] [--hook-format hook|text]
+  context [--part project|task|identity] [--hook-format hook|text]
                                                 what an agent must read at session start; a part is kept within CONTEXT_CHARS
   precompact                                    PreCompact hook: log the compaction to the session's task, instruct the summary
   sync [--pull] [--quiet] [--allow-deletes]     sync with the configured storages

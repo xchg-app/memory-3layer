@@ -21,5 +21,5 @@ exec </dev/null
 bash "$BIN" sync --pull --quiet >/dev/null 2>&1
 ( bash "$BIN" sync --quiet >/dev/null 2>&1 & )
 # A harness that limits each hook's context passes --part project here and runs
-# `memory-3layer context --part identity` as a hook of its own.
+# `memory-3layer context --part task` and `--part identity` as hooks of their own.
 exec bash "$BIN" context "$@" <<< "$input"

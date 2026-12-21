@@ -28,8 +28,8 @@ mkdir -p "$T/h" "$T/r"; git -C "$T/r" init -q; git -C "$T/r" remote add origin g
 out=$(cd "$T/r" && echo '{"hook_event_name":"SessionStart"}' | HOME="$T/h" bash "$P/scripts/session-start.sh")
 ok "hook answers from the package" "$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["hookEventName"])')" SessionStart
 case "$out" in *"$P/bin/memory-3layer"*) r=y ;; *) r=n ;; esac; ok "context names the client" $r y
-# Claude Code gives an agent a hook's context whole only up to a limit, so the profile and the project are two hooks.
-ok "session start runs two hooks, one for each part" "$(python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]["SessionStart"][0]["hooks"]; print(len(h), "--part project" in h[0]["command"], "context --part identity" in h[1]["command"])' "$P/hooks/hooks.json")" "2 True True"
+# Claude Code gives an agent a hook's context whole only up to a limit, so the project, the session's task and the profile are three hooks.
+ok "session start runs three hooks, one for each part" "$(python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]["SessionStart"][0]["hooks"]; print(len(h), "--part project" in h[0]["command"], "context --part task" in h[1]["command"], "context --part identity" in h[2]["command"])' "$P/hooks/hooks.json")" "3 True True True"
 mkdir -p "$T/h/.local/share/memory-3layer/identity"; echo "who i am" > "$T/h/.local/share/memory-3layer/identity/IDENTITY.md"
 out=$(cd "$T/r" && echo '{"hook_event_name":"SessionStart"}' | HOME="$T/h" bash "$P/bin/memory-3layer" context --part identity)
 ok "the identity hook answers from the package" "$(printf '%s' "$out" | python3 -c 'import json,sys; print("who i am" in json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')" True

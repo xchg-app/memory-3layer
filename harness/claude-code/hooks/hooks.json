@@ -4,6 +4,7 @@
     "SessionStart": [
       { "hooks": [
         { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-start.sh\" --part project", "timeout": 60 },
+        { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/bin/memory-3layer\" context --part task", "timeout": 15 },
         { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/bin/memory-3layer\" context --part identity", "timeout": 15 }
       ] }
     ],

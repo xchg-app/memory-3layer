@@ -381,9 +381,14 @@ python3 -c 'print("кто я: строка профиля\n" * 900)' > "$(m path
 for src in startup compact resume; do
   sz=$(part project $src | len); ok "project part within the limit ($src)" "$(( sz <= 9500 ))" 1
 done
-out=$(part project compact | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')
+out=$(CONTEXT_CHARS=3000 part task compact | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')
+ok "task part within the limit" "$(( ${#out} <= 3000 ))" 1
 has "a cut task keeps its next" "$out" "Next: the step ahead"
 has "a cut names where the rest is" "$out" "memory-3layer task show big"
+has "the task part says the context was compacted" "$out" "The context was just compacted"
+ok "a session with no task has no task part" "$(echo '{"hook_event_name":"SessionStart","source":"resume","session_id":"sess-none"}' | CLAUDE_CODE_SESSION_ID= m context --part task)" ""
+out=$(part project compact | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')
+hasnt "the project part leaves the task's state to the task part" "$out" "<task-record>"
 has "a cut brief says so" "$out" "BRIEF CUT"
 has "the rules stay" "$out" "Journals are written only through these commands"
 hasnt "the project part has no profile" "$out" "кто я"
@@ -418,11 +423,12 @@ compact idle-a; start resume idle-a project; start resume idle-a identity
 compact live-b; start compact live-b project
 compact twice-c; compact twice-c
 compact lone-d
+compact both-e; start resume both-e project; start compact both-e project
 out=$(m hooks)
-has "hooks: runs by event" "$out" "PreCompact    ok 5"
-has "hooks: compactions counted" "$out" "Compactions: 5."
-has "hooks: a compaction followed by a compact start" "$out" "compact  1"
-has "hooks: a compaction followed by a resume" "$out" "resume   1  (compacted while idle"
+has "hooks: runs by event" "$out" "PreCompact    ok 6"
+has "hooks: compactions counted" "$out" "Compactions: 6."
+has "hooks: a resume and then a compact start is a compact start" "$out" "compact  2"
+has "hooks: a compaction followed by a resume alone" "$out" "resume   1  (no start after a compaction followed"
 has "hooks: a compaction followed by another" "$out" "none     1"
 has "hooks: a compaction with no session start yet" "$out" "not yet  2"
 hasnt "hooks: no faults, no list of them" "$out" "Degraded and failed"
@@ -431,7 +437,7 @@ printf '{"session_id":"sess-j","transcript_path":"%s"}' "$T/none.jsonl" | bash "
 has "hooks: a degraded run is listed" "$(m hooks)" "PreCompact  degraded  github.com/o/r  trigger=unknown task=jrn turns=0 transcript=missing"
 sed -i.bak 's/^[0-9-]*T/2001-01-01T/' "$L"; rm -f "$L.bak"
 has "hooks: old runs are left out" "$(m hooks)" "  none"
-has "hooks: --days reaches them" "$(m hooks --days 20000)" "Compactions: 6."
+has "hooks: --days reaches them" "$(m hooks --days 20000)" "Compactions: 7."
 m hooks --days x >/dev/null 2>&1; ok "hooks: --days takes a number" $? 2
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do HOOK_LOG_BYTES=1000 start startup "roll-$i" project; done
 sz=$(wc -c < "$L"); ok "hook journal: kept under its limit" "$(( sz <= 1000 && sz > 0 ))" 1

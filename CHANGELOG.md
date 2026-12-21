@@ -1,5 +1,11 @@
 # Changelog
 
+## v9.0.1 — 2026-12-21 — The task in a part of its own
+
+- In Claude Code the state of the task a session works on comes from a hook of its own, `memory-3layer context --part task`, with a limit of its own. It had shared the project part, where after a resume or a compaction it and the brief cut each other: in two projects every such start came with `cut=brief,task`. The project part is now the rules, the active tasks, the brief and the closed tasks. A session with no task gets no such part. Without `--part` the context is one text as before, which is what Qwen Code and Codex get.
+- `memory-3layer hooks` counted a compaction as unnoticed when it was not. After a manual compaction Claude Code reports a resume and then, within a minute, the start after a compaction; the report took the first of the two and said `resume (compacted while idle)`. A resume now waits for that start, and a compaction is unnoticed only when none came.
+- A `CORE.md` with an empty `# Brief` was said to have none; the session is now told `no # Brief block, or an empty one`.
+
 ## v9.0.0 — 2026-12-18 — One format, for anyone
 
 - A new project starts on task journals and `CORE.md` at once. Until now it started on version 7's `SESSION.md`, and moved only when someone ran `memory-3layer core init` in it: a new user would not. The agent creates `CORE.md` when it has something to keep, and the session start tells it where.
