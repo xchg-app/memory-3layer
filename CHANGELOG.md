@@ -1,5 +1,10 @@
 # Changelog
 
+## v9.0.3 — 2026-12-21 — Two hints
+
+- `memory-3layer core stash` now says to leave its pointer line below the `# Brief` block: left inside the brief, the pointer went into every session.
+- The session start names the limit on the first line of a task's result, 160 characters. An agent learned it only when `task close` refused the text.
+
 ## v9.0.2 — 2026-12-21 — Search with qmd 2.9
 
 - With qmd 2.9 `memory-3layer search --here` found nothing, and so did a search limited by `MEMORY_3LAYER_SCOPE`; what a hub's search had covered was listed a second time. qmd before 2.9 gave paths with dots turned into dashes and in lower case, 2.9 gives them as they are, and the client compared them with the older form only. Both sides are now brought to one form, so either version works.
