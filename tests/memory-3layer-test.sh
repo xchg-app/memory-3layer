@@ -198,10 +198,11 @@ case "$out" in *"1. "*IDENTITY.md*) r=y ;; *) r=n ;; esac; ok "project part leav
 
 cat > "$T/fake/qmd" <<X
 #!/bin/sh
-printf '#a,0.9,qmd://memory-3layer/projects/github-com/o/r/CORE.md\\n#b,0.8,qmd://memory-3layer/projects/github-com/o/r2/CORE.md\\n'
+printf '#a,0.9,qmd://memory-3layer/projects/github-com/o/r/CORE.md\\n#b,0.8,qmd://memory-3layer/projects/github-com/o/r2/CORE.md\\n#c,0.7,qmd://memory-3layer/projects/github.com/o/r/_tasks/t.md\\n#d,0.6,qmd://memory-3layer/projects/github.com/o/r2/CORE.md\\n'
 X
 out=$(cd "$R" && PATH="$T/fake:$PATH" m search --here x)
-ok "search --here keeps this project" "$out" "#a,0.9,qmd://memory-3layer/projects/github-com/o/r/CORE.md"
+ok "search --here keeps this project, in either form of qmd's paths" "$out" "#a,0.9,qmd://memory-3layer/projects/github-com/o/r/CORE.md
+#c,0.7,qmd://memory-3layer/projects/github.com/o/r/_tasks/t.md"
 echo "deploy goes through Zebrafoo gate" > "$P/notes-plain.md"
 out=$(cd "$R" && PATH=/usr/bin:/bin m search zebrafoo deploy 2>/dev/null)
 ok "without qmd search still finds by plain text" "$(grep -c '^== .*/notes-plain.md$' <<< "$out")" 1

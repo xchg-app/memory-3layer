@@ -1,5 +1,9 @@
 # Changelog
 
+## v9.0.2 — 2026-12-21 — Search with qmd 2.9
+
+- With qmd 2.9 `memory-3layer search --here` found nothing, and so did a search limited by `MEMORY_3LAYER_SCOPE`; what a hub's search had covered was listed a second time. qmd before 2.9 gave paths with dots turned into dashes and in lower case, 2.9 gives them as they are, and the client compared them with the older form only. Both sides are now brought to one form, so either version works.
+
 ## v9.0.1 — 2026-12-21 — The task in a part of its own
 
 - In Claude Code the state of the task a session works on comes from a hook of its own, `memory-3layer context --part task`, with a limit of its own. It had shared the project part, where after a resume or a compaction it and the brief cut each other: in two projects every such start came with `cut=brief,task`. The project part is now the rules, the active tasks, the brief and the closed tasks. A session with no task gets no such part. Without `--part` the context is one text as before, which is what Qwen Code and Codex get.

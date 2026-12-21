@@ -1025,11 +1025,15 @@ cmd_search() {
 drop_covered() {
   # drop_covered [comma field]: the lines of stdin whose path, the whole line or the given
   # field, is not under a directory in COVERED: a hub's search has answered for those.
+  # A field is a path from qmd, compared in qmd's older form.
   [[ -n "$COVERED" ]] || { cat; return 0; }
   COV="$COVERED" awk -F, -v f="${1:-0}" 'BEGIN { n = split(ENVIRON["COV"], p, "\n") }
-    { s = f ? $f : $0; for (i = 1; i <= n; i++) if (p[i] != "" && index(s, p[i] "/") == 1) next; print }'
+    { s = $0; if (f) { s = tolower($f); gsub(/\./, "-", s) }
+      for (i = 1; i <= n; i++) if (p[i] != "" && index(s, p[i] "/") == 1) next; print }'
 }
 
+# qmd before 2.9 gave paths with dots turned into dashes and in lower case, and later ones
+# as they are. Both sides of a comparison are brought to the older form, so either works.
 qmd_form() { tr '.' '-' | tr '[:upper:]' '[:lower:]'; }
 
 qmd_scope() {
@@ -1038,13 +1042,14 @@ qmd_scope() {
   local list
   list=$( { tr ',' '\n' <<< "$MEMORY_3LAYER_SCOPE" | sed -e '/^$/d' -e 's#/*$#/#'; [[ -z "$SCOPE_HERE" ]] || printf '%s/\n' "$SCOPE_HERE"; } | qmd_form)
   P="$list" awk -F, 'BEGIN { n = split(ENVIRON["P"], p, "\n"); base = "qmd://memory-3layer/projects/" }
-    { for (i = 1; i <= n; i++) if (p[i] != "" && index($3, base p[i]) == 1) { print; next } }'
+    { s = tolower($3); gsub(/\./, "-", s)
+      for (i = 1; i <= n; i++) if (p[i] != "" && index(s, base p[i]) == 1) { print; next } }'
 }
 
 search_qmd() {
   # BM25 through qmd. qmd has no path filter (it silently ignores --filter), so --here and
-  # what a hub's search covers filter its ranked file list. qmd also rewrites paths,
-  # turning dots into dashes, and they have to be compared in that form.
+  # what a hub's search covers filter its ranked file list. qmd before 2.9 also rewrote
+  # paths, turning dots into dashes, so they are compared in that form (see qmd_form).
   command -v qmd >/dev/null 2>&1 || return 1
   local out cov
   if [[ "${1:-}" == --here ]]; then
@@ -1052,7 +1057,7 @@ search_qmd() {
     local prefix
     prefix="qmd://memory-3layer/projects/$(project_key | qmd_form)/"
     out=$(qmd search "$*" -c memory-3layer --files -n 200) || return 1
-    printf '%s\n' "$out" | awk -F, -v p="$prefix" 'index($3, p) == 1' | head -n "${SEARCH_N:-10}"
+    printf '%s\n' "$out" | awk -F, -v p="$prefix" '{ s = tolower($3); gsub(/\./, "-", s) } index(s, p) == 1' | head -n "${SEARCH_N:-10}"
   elif [[ -n "$COVERED" || -n "${MEMORY_3LAYER_SCOPE:-}" ]]; then
     out=$(qmd search "$*" -c memory-3layer --files -n 200) || return 1
     cov=$(printf '%s\n' "$COVERED" | sed "s#^$HOME_DIR/##" | qmd_form | sed 's#^#qmd://memory-3layer/#')
