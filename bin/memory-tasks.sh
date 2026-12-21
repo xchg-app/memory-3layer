@@ -749,7 +749,7 @@ core_stash() {
   file="CORE.archive.$(date -u +%Y-%m).md"
   mkdir -p "$PD"
   printf '# [%s] %s\n\n%s\n\n' "$(date -u +%Y-%m-%d)" "$title" "$BODY" >> "$PD/$file" || die "cannot write $file"
-  printf 'Stashed. Remove the text from CORE.md and leave this line:\n- %s: see %s\n' "$title" "$file"
+  printf 'Stashed. Remove the text from CORE.md and leave this line, below the # Brief block (what is in the brief goes into every session):\n- %s: see %s\n' "$title" "$file"
 }
 
 core_log() {
