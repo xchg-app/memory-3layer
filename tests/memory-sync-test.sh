@@ -530,6 +530,15 @@ rm "$HB/hooks/pre-receive"
 case "$(on m1 sync 2>&1)" in *"nothing changed since"*) r=y ;; *) r=n ;; esac; ok "refused: not repeated" $r y
 mk m1 "$HK/CORE.md" "alice knows even more"; on m1 sync --quiet
 ok "refused: a change is sent again" "$(git -C "$HB" show "main:$HK/@alice/CORE.md")" "alice knows even more"
+# A file over the storage's limit is held back after the refusal, and the rest is sent.
+printf '#!/bin/sh\nwhile read o n r; do for c in $(git rev-list "$n" --not --all); do git ls-tree -r --name-only "$c" | grep -q big.txt && { echo "file too large" >&2; exit 1; }; done; done\nexit 0\n' > "$HB/hooks/pre-receive"; chmod +x "$HB/hooks/pre-receive"
+mk m1 "$HK/_tasks/x.files/big.txt" "$(printf '%0300d' 0)"; mk m1 "$HK/CORE.md" "alice after big"
+export MEMORY_3LAYER_FILE_BYTES=200
+on m1 sync >/dev/null 2>&1; mk m1 "$HK/CORE.md" "alice after big 2"; on m1 sync >/dev/null 2>&1; on m1 sync >/dev/null 2>&1
+ok "too large: the rest is sent" "$?:$(git -C "$HB" show "main:$HK/@alice/CORE.md")" "0:alice after big 2"
+ok "too large: the file stays here" "$(test -s "$(data m1)/$HK/_tasks/x.files/big.txt"; echo $?)" 0
+case "$(on m1 sync status)" in *"over its size limit"*big.txt*) r=y ;; *) r=n ;; esac; ok "too large: status names it" $r y
+unset MEMORY_3LAYER_FILE_BYTES; rm "$HB/hooks/pre-receive" "$(data m1)/$HK/_tasks/x.files/big.txt"; on m1 sync --quiet
 
 # --- tick ---
 waitsync() { local i; for i in $(seq 1 50); do [[ -z "$(find "$T/$1" -name '*.lock' 2>/dev/null)" ]] && return; sleep 0.1; done; }

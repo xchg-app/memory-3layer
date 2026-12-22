@@ -120,7 +120,7 @@ The client only appends to a journal, with two exceptions: `task redact` rewrite
    - an open journal whose every record is in the archive is dropped: it is a closed task that came back.
 4. What entered a hub stays in its git history.
 
-A hub may refuse a push for reasons of its own: access, a size limit, a path it does not allow. The client shows every line the remote sent, keeps the local data, and does not push again until it has something new to send. A refusal for breaking this contract starts with `memory-3layer:`, and the client tells the agent what to fix. What a service may check under that prefix:
+A hub may refuse a push for reasons of its own: access, a size limit, a path it does not allow. The client shows every line the remote sent, keeps the local data, and does not push again until it has something new to send. A refusal for breaking this contract starts with `memory-3layer:`, and the client tells the agent what to fix. What a service may check under that prefix: A size limit is the one refusal the client works around: at the next sync, files over 1 MB (`MEMORY_3LAYER_FILE_BYTES`) among what was not sent stay on this machine, the session start and `sync status` name them, and the rest is pushed.
 
 - a change outside the member's namespace (rule 1);
 - `README.md` changed by someone the hub does not let run `hub upgrade`;

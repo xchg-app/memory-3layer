@@ -115,7 +115,7 @@ Triggers:
 
 | When | What | If it fails |
 |---|---|---|
-| Session start | pull, limited to a few seconds | start with local data, say so |
+| Session start | sync; the context waits for it at most 15 seconds | start with local data, say so |
 | End of each agent turn | in the background, if memory changed or the last sync is over 5 minutes old | retried at the next trigger |
 | After a tool call | the same, at most once a minute, for long turns | retried at the next trigger |
 | Before compaction, session end | commit and push in the background | retried at the next trigger |

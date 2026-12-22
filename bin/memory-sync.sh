@@ -39,6 +39,9 @@ MODE=full
 ALLOW_DELETES=""
 # More deletions than this in one sync are held back as a likely accident.
 MAX_DELETES=${MEMORY_3LAYER_MAX_DELETES:-10}
+# A storage may refuse large files (a hub takes 1 MB a file). After a refused push, files
+# over this size stay on this machine and the rest is sent; 0 turns that off.
+FILE_BYTES=${MEMORY_3LAYER_FILE_BYTES:-1000000}
 # How long a sync run by hand waits for another one to finish.
 LOCK_WAIT=${MEMORY_3LAYER_LOCK_WAIT:-30}
 QUIET=0
@@ -51,6 +54,7 @@ declare -A ACCESS=()
 NET_WHY=""
 NET_REMOTE=""
 declare -A SKIPPED=()
+declare -A LARGE=()
 ARRIVED=()
 FIRST_ARRIVED=""
 # This member's login when the storage being synced is a memory hub (docs/hub.md), else empty.
@@ -652,6 +656,7 @@ copy_out() {
   while IFS= read -r p; do
     # A path that belongs to one machine stays out of a shared hub.
     [[ $HUB_SHARED -eq 1 && "$p" == projects/local/* ]] && continue
+    [[ -n "${LARGE[$p]:-}" ]] && { SKIPPED[$p]=1; continue; }
     f="$DATA/$p"; c="$CLONE/$(to_clone "$p")"
     [[ -f "$c" ]] && cmp -s "$f" "$c" && continue
     if ! bash "$SELF_DIR/memory-secrets.sh" scan "$f" >/dev/null; then
@@ -776,6 +781,40 @@ commit_local() {
   g add -A
   g diff --cached --quiet && return 0
   g commit -q -m "sync $HOST"
+}
+
+load_large() {
+  # Files held back by hold_large, while they are still over the limit.
+  local c p keep=""
+  LARGE=()
+  [[ -s "$CLONE.large" ]] || { rm -f "$CLONE.large"; return 0; }
+  while IFS= read -r c; do
+    p=$(from_clone "$c")
+    [[ -n "$p" && -f "$DATA/$p" && $FILE_BYTES -gt 0 && $(wc -c < "$DATA/$p") -gt $FILE_BYTES ]] || continue
+    LARGE[$p]=1; keep+="$c"$'\n'
+  done < <(sort -u "$CLONE.large")
+  printf '%s' "$keep" > "$CLONE.large"
+}
+
+hold_large() {
+  # After a refused push: files over the limit among what was not sent stay on this
+  # machine, and the commits not sent are made again without them, since a server checks
+  # every file of a push and not only the last state. Their paths are kept in
+  # $CLONE.large, so the next syncs leave them out, and the session is told.
+  local c n=0
+  (( FILE_BYTES > 0 )) && remote_ref || return 1
+  while IFS= read -r c; do
+    [[ -f "$CLONE/$c" && $(wc -c < "$CLONE/$c") -gt $FILE_BYTES ]] || continue
+    printf '%s\n' "$c" >> "$CLONE.large"; n=$((n + 1))
+    printf '%s: too large for this storage, stays on this machine: %s\n' "$ADDR" "$c" >&2
+  done < <(g diff --name-only --no-renames --diff-filter=AM "origin/$BRANCH" HEAD)
+  (( n > 0 )) || return 1
+  g reset -q --soft "origin/$BRANCH"
+  while IFS= read -r c; do
+    g rm -q --cached --ignore-unmatch -- "$c"; rm -f "$CLONE/$c"
+    g checkout -q "origin/$BRANCH" -- "$c" 2>/dev/null
+  done < "$CLONE.large"
+  commit_local
 }
 
 resolve_conflicts() {
@@ -995,6 +1034,7 @@ sync_store() {
   drop_stale_journals "$ADDR"
   # Not at the first sync: the password is checked against what the storage already holds.
   [[ -z "$base" ]] || secrets_out "$ADDR"
+  load_large
   copy_out "$ADDR" "$first"
   remove_deleted "$ADDR"
   write_aliases "$ADDR"
@@ -1006,6 +1046,8 @@ sync_store() {
   copy_in "$ADDR" "$pre"
   note_arrivals "$ADDR" "$pre"
 
+  # What the server refused may be a file over its limit: those stay here, the rest goes.
+  if [[ "$MODE" == full && -s "$CLONE.refused" ]] && hold_large; then rm -f "$CLONE.refused"; fi
   # A push the server refused is not repeated until there is something new to send:
   # the answer would be the same, and each try costs the server a check.
   if [[ "$MODE" == full && "$(head -n1 "$CLONE.refused" 2>/dev/null)" == "$(git -C "$CLONE" rev-parse -q --verify HEAD 2>/dev/null)" ]]; then
@@ -1264,6 +1306,7 @@ cmd_status() {
     fi
     printf '%s\n  state: %s%s%s\n  files here: %s, commits not pushed: %s\n' "$addr" "$st" "${rest:+ ($rest)}" \
       "${ts:+, $(date -d "@$ts" '+%F %T' 2>/dev/null || date -r "$ts" '+%F %T' 2>/dev/null)}" "$(routed_files "$addr" | wc -l | tr -d ' ')" "$ahead"
+    [[ ! -s "$clone.large" ]] || printf '  %d files are over its size limit and stay on this machine only:\n%s\n' "$(grep -c . "$clone.large")" "$(sed 's/^/    /' "$clone.large")"
     if [[ $moved -gt 0 ]]; then
       printf '  %d files here are routed elsewhere by this machine. On a new machine that usually means a missing [project] rule in %s; after a deliberate move they stay here and in history until removed by hand.\n' "$moved" "$LOCAL_CONF"
       if [[ -s "$clone.elsewhere" ]]; then

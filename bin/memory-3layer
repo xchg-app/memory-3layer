@@ -274,6 +274,11 @@ sync_notes() {
     IFS=$'\t' read -r st _ addr rest < "$f"
     [[ "$st" == fail ]] && printf '\n\nSYNC: storage %s: %s, so this may not be the latest data from other machines. Tell the user; memory-3layer sync check explains the fix.' "$addr" "$rest"
   done
+  for f in "$STATE_DIR"/stores/*.large; do
+    [[ -s "$f" ]] || continue
+    IFS=$'\t' read -r _ _ addr _ < "${f%.large}.state"
+    printf '\n\nSYNC: %d files are over the size limit of storage %s and stay on this machine only, the first: %s. Tell the user: make them smaller or delete them; the rest of memory is synced.' "$(grep -c . "$f")" "$addr" "$(head -n1 "$f")"
+  done
   local key k here there was conf
   conf="$(dirname "$CONFIG_FILE")/storage.conf"
   key=$(project_key 2>/dev/null) || key=""

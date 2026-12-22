@@ -1,5 +1,10 @@
 # Changelog
 
+## v9.0.4 — 2026-12-22 — A sync that does not stop the rest
+
+- One file over a storage's size limit stopped all of that storage's sync: a hub takes 1 MB a file and refused every push, and deleting the file did not help, since it was still in the commits not sent. After a refused push, files over 1 MB among what was not sent now stay on this machine, the commits are made again without them, and the rest goes. The session start and `sync status` name such files. The size is `MEMORY_3LAYER_FILE_BYTES`, and `0` turns this off. A storage that takes large files is not limited.
+- In Claude Code a session could start, or come back from a compaction, with no project context at all: the hook gave it only after the sync, and on a slow network the sync outran the hook's 60 seconds, so the harness ended the hook. The context now waits for the sync for at most 15 seconds, and the sync goes on in the background.
+
 ## v9.0.3 — 2026-12-21 — Two hints
 
 - `memory-3layer core stash` now says to leave its pointer line below the `# Brief` block: left inside the brief, the pointer went into every session.
