@@ -1,5 +1,10 @@
 # Changelog
 
+## v9.0.5 — 2026-12-22 — What the secret scan reads
+
+- A part of an address was taken for an API key: `sk-` inside a word, as in `…posiluut-tisk-na-…`, followed by a long slug. Such a file was held back from sync as one with a secret. The OpenAI and Anthropic patterns now take `sk-` only at the start of a word.
+- `memory-3layer secret scan` over a directory read only `.md` and `.txt` files, while sync checks every file it sends: a password in a task's `.yml` kept the file from syncing, and the scan of the directory said nothing. A directory is now scanned whole, apart from encrypted secrets and git's own files. A scan of all memory takes longer for it.
+
 ## v9.0.4 — 2026-12-22 — A sync that does not stop the rest
 
 - One file over a storage's size limit stopped all of that storage's sync: a hub takes 1 MB a file and refused every push, and deleting the file did not help, since it was still in the commits not sent. After a refused push, files over 1 MB among what was not sent now stay on this machine, the commits are made again without them, and the rest goes. The session start and `sync status` name such files. The size is `MEMORY_3LAYER_FILE_BYTES`, and `0` turns this off. A storage that takes large files is not limited.
