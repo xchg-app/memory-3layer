@@ -162,8 +162,9 @@ find_secrets() {
   local text kind re m ln raw v
   text=$(cat; printf x); text=${text%x}
   local -a kinds=(
-    'anthropic|sk-ant-[A-Za-z0-9_-]{20,}'
-    'openai|sk-(proj-)?[A-Za-z0-9_-]{32,}'
+    # sk- starts a key only at a word's start: in "posiluut-tisk-na-..." of an address it does not.
+    'anthropic|(^|[^A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{20,}'
+    'openai|(^|[^A-Za-z0-9_-])sk-(proj-)?[A-Za-z0-9_-]{32,}'
     'gitlab|glpat-[A-Za-z0-9_-]{16,}'
     'github|gh[pousr]_[A-Za-z0-9]{30,}'
     'github|github_pat_[A-Za-z0-9_]{30,}'
@@ -175,6 +176,7 @@ find_secrets() {
   for kind in "${kinds[@]}"; do
     re=${kind#*|}; kind=${kind%%|*}
     while IFS=: read -r ln m; do
+      [[ "$re" == *'sk-'* ]] && m="sk-${m#*sk-}"   # without the character before it
       [[ -n "$ln" ]] && printf '%s\t%s\t%s\n' "$ln" "$kind" "$m"
     done < <(printf '%s' "$text" | grep -nEoa -- "$re" || true)
   done

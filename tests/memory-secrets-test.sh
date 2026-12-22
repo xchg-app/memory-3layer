@@ -71,6 +71,8 @@ X
 ok "no false positives" "$(ms scan "$M/b.md")" ""
 printf 'password: %s secret-scan:ignore\n' "$PW" > "$M/c.md"
 ok "ignore mark" "$(ms scan "$M/c.md")" ""
+printf 'https://example.org/rubric/posiluut-tisk-na-rosiu-novimi-sankciami-ta-obmezennami.html\n' > "$M/u.md"
+ok "sk- inside a word of an address is no key" "$(ms scan "$M/u.md")" ""; rm "$M/u.md"
 
 # --- adopt ---
 printf 'line one %s and again %s\nsecond line\n' "$GH" "$GH" > "$M/d.md"
