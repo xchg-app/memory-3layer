@@ -16,9 +16,12 @@ input=""
 exec </dev/null
 
 ( bash "$BIN" refresh --debounce >/dev/null 2>&1 & )
-# Latest data first, with a short limit: a storage that is down must not delay the
-# session. What this machine has not sent yet goes out in the background.
-bash "$BIN" sync --pull --quiet >/dev/null 2>&1
+# Latest data first, but the context does not wait for it longer than this: on a slow
+# network the sync outran the hook's time limit, the harness ended the hook, and the
+# session got no context at all. Past the limit the sync goes on in the background.
+bash "$BIN" sync --pull --quiet >/dev/null 2>&1 &
+pull=$!; n=0
+while kill -0 "$pull" 2>/dev/null && (( n < ${MEMORY_3LAYER_START_WAIT:-15} * 5 )); do sleep 0.2; n=$((n + 1)); done
 ( bash "$BIN" sync --quiet >/dev/null 2>&1 & )
 # A harness that limits each hook's context passes --part project here and runs
 # `memory-3layer context --part task` and `--part identity` as hooks of their own.

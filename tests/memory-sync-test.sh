@@ -360,6 +360,12 @@ ok "session hook still answers in JSON" "$(printf '%s' "$out" | python3 -c 'impo
 (cd "$T/rp" && HOME="$T/p" bash "$REPO/hooks/session-end.sh" </dev/null)
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do git -C "$V" cat-file -e main:$K/project.md 2>/dev/null && break; sleep 0.3; done
 ok "session end pushes in the background" "$(has "$V" "$K/project.md")" 0
+# A sync that outruns the hook's time limit must not cost the session its context.
+mk sl "$K/project.md" s1; on sl sync init "$(bare slow)" >/dev/null; on sl sync --quiet
+mkdir -p "$T/slow"; printf '#!/bin/sh\ncase " $* " in *" fetch "*) sleep 6 ;; esac\nexec %s "$@"\n' "$(command -v git)" > "$T/slow/git"; chmod +x "$T/slow/git"
+s0=$(date +%s)
+out=$(cd "$T/rp" && echo '{"hook_event_name":"SessionStart"}' | HOME="$T/sl" PATH="$T/slow:$PATH" MEMORY_3LAYER_START_WAIT=1 bash "$REPO/hooks/session-start.sh")
+ok "session hook does not wait for a slow sync" "$(( $(date +%s) - s0 < 4 ))$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["hookEventName"])')" 1SessionStart
 
 # --- task journals and CORE.md: routing and merging ---
 JS=$(bare journals); JK=projects/github.com/j/r
