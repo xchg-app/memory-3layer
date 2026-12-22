@@ -79,6 +79,10 @@ ok "adopt rewrites all occurrences" "$(sed -n 1p "$M/d.md")" "line one secret://
 ok "adopt keeps other lines" "$(sed -n 2p "$M/d.md")" "second line"
 ok "adopt stores the value" "$(cat "$T/store/gh-token")" "$GH"
 ms scan "$M/d.md" >/dev/null; ok "clean after adopt" $? 0
+# A directory is scanned whole: a task's files are configs and scripts, not only notes.
+mkdir -p "$M/t.files"; printf 'x %s\n' "$GH" > "$M/t.files/stand.yml"
+ok "scan of a directory reads any text file" "$(ms scan "$M/t.files" | grep -c 'stand.yml:1')" 1
+rm -rf "$M/t.files"
 printf 'x %s\n' "$ANT" > "$M/e.md"
 ms adopt "$M/e.md:1" gh-token >/dev/null 2>&1; ok "adopt won't overwrite another value" $? 2
 ok "file untouched on refusal" "$(cat "$M/e.md")" "x $ANT"

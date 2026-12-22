@@ -215,13 +215,15 @@ cmd_scan() {
   if [[ $# -gt 0 ]]; then paths=("$@"); else while IFS= read -r f; do paths+=("$f"); done < <(default_paths); fi
   [[ ${#paths[@]} -gt 0 ]] || return 0
   while IFS= read -r f; do
+    grep -Iq . "$f" 2>/dev/null || continue   # not text, or empty
     while IFS=$'\t' read -r ln kind v; do
       printf '%s:%s\t%s\n' "$f" "$ln" "$kind"
       found=1
     done < <(scan_text < "$f")
   done < <(for p in "${paths[@]}"; do
-      # A file named directly is always scanned, whatever its extension.
-      if [[ -f "$p" ]]; then printf '%s\n' "$p"; else find -L "$p" -type f \( -name '*.md' -o -name '*.md.bak*' -o -name '*.txt' \) 2>/dev/null; fi
+      # Every text file: a task's files are scripts, configs and exports, and sync holds
+      # back any of them with a secret. Encrypted secrets and git's own files are left out.
+      if [[ -f "$p" ]]; then printf '%s\n' "$p"; else find -L "$p" -type f ! -name '*.gpg' ! -path '*/.git/*' 2>/dev/null; fi
     done | sort)
   return $found
 }
