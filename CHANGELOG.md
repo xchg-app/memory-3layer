@@ -1,5 +1,11 @@
 # Changelog
 
+## v9.0.6 — 2026-12-23 — A refused push recovers
+
+- A file over a storage's size limit that was deleted, or made smaller, before it was sent still stopped that storage's sync: 9.0.4 looked for such files only among those that exist now, while the server checks every commit. The commits not sent are now looked through as well, and made again without the file. A queue that is stuck goes at the next sync.
+- `sync status` and the session start could call such a storage `ok`: a sync that only receives wrote `ok` over the refusal. The refusal now stays until a push goes through.
+- The first sync with an empty storage, when there was nothing to send, ended as a refused push with no reason.
+
 ## v9.0.5 — 2026-12-22 — What the secret scan reads
 
 - A part of an address was taken for an API key: `sk-` inside a word, as in `…posiluut-tisk-na-…`, followed by a long slug. Such a file was held back from sync as one with a secret. The OpenAI and Anthropic patterns now take `sk-` only at the start of a word.
