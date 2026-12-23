@@ -1,5 +1,10 @@
 # Changelog
 
+## v9.1.0 — 2026-12-23 — What a closed task leaves undone
+
+- `task close` now answers with one more line: what the result names as undone is shown to no later session, and belongs in `CORE.md` or in a task of its own. A closed task goes to the archive, and later sessions see only the first line of its result.
+- The record type `blocker` and the status `blocked` are gone: what a task waits for is its `next`, and that is how agents wrote it, 492 times against 14. `task log <name> blocker` is refused and names the types there are. Journals that have such records are read as before, a `blocker` as a `next`.
+
 ## v9.0.8 — 2026-12-23 — More tokens the secret scan knows
 
 - The secret scan, and with it the guard, the journals and sync, now knows more tokens by their form, with no `token=` next to them: Google, npm, DigitalOcean, Stripe, Hugging Face, Telegram bots, Slack `xapp-`, and what follows `Bearer`.
