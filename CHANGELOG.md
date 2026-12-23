@@ -1,5 +1,16 @@
 # Changelog
 
+## v11.0.0 — 2026-12-23 — Several hubs, and other people's memory
+
+- A project's memory can go to several hubs, each with its own levels: `write = <address> all` in one, `write = <address>` in another for `CORE.md` alone. The levels are `core`, `tasks`, `archive`, `files` and `all`. Rules written before work as they did.
+- **A file changed in the same place on two machines waits for the agent.** The newer version no longer wins by itself: the storage keeps its version, the machine keeps its own, and the session is told to merge the two. Until then that file is not synced, and the rest is. Changes in different places are merged as before, and archives keep both sides' parts.
+- **The first push of a project to a hub with other members waits for the user's word.** The session and `sync status` show what would go, and `memory-3layer sync --publish <key>` sends it.
+- What other members of a hub know about a project now lies beside the user's own memory, in `projects/<key>/@<person>/`, read-only. `read = <address>` brings it from a hub to which nothing is sent. The session gets one line about it, search shows it apart, and the guard blocks writing there. `people.md` says who is who.
+- A new machine that finds a project in a shared hub sends there only the levels the hub already has. It used to take that hub for the project's only storage and send it everything.
+- A storage connected later no longer has its files overwritten by this machine's, and the session is told which files came from it.
+- Fixed: a session was not told that its project's memory is in a shared hub, nor of other members' open tasks.
+- Update every computer that shares the storage: a client of version 10 does not know `write` and still settles a conflict by "the newer wins".
+
 ## v10.0.0 — 2026-12-23 — Memory is kept by author
 
 - On the machine every file of memory now lies under its author's name, as in a hub: `identity/@<name>/IDENTITY.md`, `projects/<key>/@<name>/CORE.md`. This makes room for other people's memory beside one's own. The name is the login of the first storage, or the system user name, and is kept in `.me`.
