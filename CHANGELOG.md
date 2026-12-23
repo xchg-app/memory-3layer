@@ -1,5 +1,10 @@
 # Changelog
 
+## v9.0.7 — 2026-12-23 — Search that finds more
+
+- To the local search, qmd, `е` and `ё` are different letters: «отчет» found nothing where the notes say «отчёт». A word is now also searched in its other spelling, when memory has it. Plain-text search takes the two as one letter.
+- qmd finds only records that hold every word of the query, so a long query often came back empty. When no record has them all, search now gives the files with at least half of the words, the most of them first, and says so in its first line. Such a search is not written to `search --misses`.
+
 ## v9.0.6 — 2026-12-23 — A refused push recovers
 
 - A file over a storage's size limit that was deleted, or made smaller, before it was sent still stopped that storage's sync: 9.0.4 looked for such files only among those that exist now, while the server checks every commit. The commits not sent are now looked through as well, and made again without the file. A queue that is stuck goes at the next sync.
