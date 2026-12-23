@@ -102,13 +102,18 @@ ok "merge reaches both" "$(md5sum < "$(at a "$K/notes.md")")" "$(md5sum < "$(at 
 session 2026-03-01T00:00:00Z 'newer from a' > "$(at a "$K/CORE.md")"
 session 2026-02-01T00:00:00Z 'older from b' > "$(at b "$K/CORE.md")"
 on a sync --quiet; on b sync --quiet; on a sync --quiet
-ok "conflict: newer keeps the name" "$(rd b "$K/CORE.md" | tail -1)" "newer from a"
-ok "conflict: same on the other machine" "$(rd a "$K/CORE.md" | tail -1)" "newer from a"
-L=$(find "$(at a "$K/superseded")" -name CORE.md)
-ok "conflict: older version kept" "$(tail -1 "$L")" "older from b"
+ok "conflict: each machine keeps its own" "$(rd a "$K/CORE.md" | tail -1):$(rd b "$K/CORE.md" | tail -1)" "newer from a:older from b"
+ok "conflict: the storage keeps what it had" "$(git -C "$S" show "main:$K/CORE.md" | tail -1)" "newer from a"
+L=$(find "$(at b "$K/superseded")" -name CORE.md)
+ok "conflict: only the second machine has to merge" "$(tail -1 "$L"):$(exists a "$K/superseded")" "newer from a:1"
 case "$L" in */superseded/conflict-*/CORE.md) r=y ;; *) r="$L" ;; esac; ok "conflict: kept under superseded" "$r" y
-case "$(cd "$T" && mkdir -p r && git -C r init -q 2>/dev/null; git -C r remote add origin git@github.com:o/r.git 2>/dev/null; cd r && HOME="$T/a" bash "$BIN" context </dev/null)" in
-  *"superseded"*) r=y ;; *) r=n ;; esac; ok "conflict: context tells the agent" $r y
+case "$(cd "$T" && mkdir -p r && git -C r init -q 2>/dev/null; git -C r remote add origin git@github.com:o/r.git 2>/dev/null; cd r && HOME="$T/b" bash "$BIN" context </dev/null)" in
+  *"SYNC CONFLICT"*"superseded"*) r=y ;; *) r=n ;; esac; ok "conflict: context tells the agent" $r y
+case "$(cd "$T/r" && printf '{"hook_event_name":"PostToolUse","session_id":"s"}' | on b sync tick 9999)" in *"SYNC CONFLICT"*) r=y ;; *) r=n ;; esac; ok "conflict: so does the next tool call" $r y
+session 2026-03-02T00:00:00Z 'a went on' > "$(at a "$K/CORE.md")"; on a sync --quiet; on b sync --quiet
+ok "conflict: later changes don't touch the file" "$(rd b "$K/CORE.md" | tail -1):$(tail -1 "$L")" "older from b:a went on"
+session 2026-03-03T00:00:00Z 'both' > "$(at b "$K/CORE.md")"; rm -r "$(at b "$K/superseded")"; on b sync --quiet; on a sync --quiet
+ok "conflict: merged and the copy deleted, it travels" "$(rd a "$K/CORE.md" | tail -1):$(exists a "$K/superseded")" "both:1"
 
 # --- two machines with the same file on their first sync ---
 S2=$(bare first)
@@ -116,8 +121,8 @@ mk c "$K/x.md" "from c"
 HOME="$T/c" bash "$BIN" sync init "$S2" >/dev/null; on c sync --quiet
 mkdir -p "$T/d"; mk d "$K/x.md" "from d"; touch -t 202001010000 "$(at d "$K/x.md")"
 on d sync init "$S2" >/dev/null; on d sync --quiet
-ok "first sync: newer stays" "$(rd d "$K/x.md")" "from c"
-ok "first sync: other version kept" "$(cat "$(find "$(at d "$K/superseded")" -name x.md)")" "from d"
+ok "first sync: own version stays, the other is beside it" "$(rd d "$K/x.md"):$(cat "$(find "$(at d "$K/superseded")" -name x.md)")" "from d:from c"
+ok "first sync: the storage is not changed" "$(git -C "$S2" show "main:$K/x.md")" "from c"
 
 # --- routing ---
 mkdir -p "$T/e" "$T/f"
@@ -475,7 +480,7 @@ on ra sync --quiet; on rb sync --quiet
 printf 'core from b\n' > "$(at rb "$RK/CORE.md")"; on rb sync --quiet
 raced "$RK/CORE.md" "core local during merge"
 ok "race: local CORE keeps the name" "$(grep -c 'core local during merge' "$(at ra "$RK/CORE.md")")" 1
-ok "race: remote CORE kept beside it" "$(cat "$(at ra "$RK/superseded/conflict-remote/CORE.md")")" "core from b"
+ok "race: remote CORE kept beside it" "$(cat "$(find "$(at ra "$RK/superseded")" -name CORE.md)")" "core from b"
 
 echo; [[ $fail -eq 0 ]] && echo "all $n passed" || echo "FAILED"
 exit $fail

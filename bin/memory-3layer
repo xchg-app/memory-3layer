@@ -418,9 +418,15 @@ sync_notes() {
     done < <(MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" \
                bash "$SELF_DIR/memory-sync.sh" notes "$key" 2>/dev/null </dev/null)
   fi
-  if compgen -G "$pd/superseded/conflict-*/*" >/dev/null; then
-    printf '\n\nSYNC CONFLICT: another version of a file from a different machine is in %s/superseded/conflict-*/. Compare it with the current file, merge what matters with the user, then delete it.' "$pd"
-  fi
+  # An encrypted secret can't be merged: the newer one won, its copy asks for nothing.
+  k=$(find "$pd" "$(dirname "$(identity_file)")" -type f -path '*/superseded/conflict-*' ! -name '*.gpg' 2>/dev/null | head -n 10)
+  [[ -z "$k" ]] || printf '\n\nSYNC CONFLICT: these files are versions from another machine that could not be merged by themselves:\n%s\nBefore other work, merge each into the current file (the same name next to superseded/), then delete the copy. Until then the file is not synced. Ask the user only where the two say opposite things.' "$k"
+  for f in "$STATE_DIR"/storages/*.held; do
+    [[ -s "$f" && -n "$key" ]] || continue
+    k=$(awk -F'\t' -v k="$key" '$1 == k { printf "%s%s %s", (n++ ? ", " : ""), $2, $3 }' "$f"); [[ -n "$k" ]] || continue
+    IFS=$'\t' read -r _ _ addr _ < "${f%.held}.state"
+    printf '\n\nSYNC: memory of this project is not sent to the shared hub %s yet, files by level: %s. Its members will read it, and it stays in the history. Tell the user; at their word run: memory-3layer sync --publish %s' "$addr" "$k" "$key"
+  done
 }
 
 take_arrived() {
@@ -1567,7 +1573,8 @@ memory-3layer — agent memory that belongs to no harness
   context [--part project|task|identity] [--hook-format hook|text]
                                                 what an agent must read at session start; a part is kept within CONTEXT_CHARS
   precompact                                    PreCompact hook: log the compaction to the session's task, instruct the summary
-  sync [--pull] [--quiet] [--allow-deletes]     sync with the configured storages
+  sync [--pull] [--quiet] [--allow-deletes] [--publish <key>]
+                                                sync with the configured storages
   sync tick [seconds]                           sync in the background if memory changed; for hooks
   sync init <address> | status | check | route [key]
                                                 set the default storage, see state, test access, see routing

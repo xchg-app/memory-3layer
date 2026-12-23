@@ -123,7 +123,7 @@ The client only appends to a journal, with two exceptions: `task redact` rewrite
 2. The client fetches, merges and pushes. A push is a fast-forward of `main`.
 3. Merging, when the same member's two machines differ:
    - journals and `CORE.log.*`: the records of both sides are joined and sorted by id, so a merge can put records in the middle of a file;
-   - `CORE.md`, `IDENTITY.md`: three-way merge, and on a conflict the newer file wins and the other is kept on that machine;
+   - `CORE.md`, `IDENTITY.md`: three-way merge, and on a conflict the hub keeps its version until the member's agent has merged the two (`docs/sync.md`);
    - an open journal whose every record is in the archive is dropped: it is a closed task that came back.
 4. What entered a hub stays in its git history.
 
@@ -195,7 +195,7 @@ How results are ranked is the service's business. Results from different provide
 2. What a `project.md` of version 7 held is moved into `CORE.md` by hand, as lines marked `[user <date>]`: since 9.0.0 the client no longer reads it.
 3. Knowledge kept in the repository (`CLAUDE.md`, `AGENTS.md`, `.claude-docs/`) is moved by the agent: each fact checked against the code, what still holds written into `CORE.md` unmarked. Removing those files is a commit the user asks for.
 
-Moving a project into a team hub publishes its whole memory to the team, old journals included. The client says so and asks before the first push.
+Moving a project into a team hub publishes its whole memory to the team, old journals included. The client says so and sends nothing before `memory-3layer sync --publish <key>`.
 
 ## Open
 

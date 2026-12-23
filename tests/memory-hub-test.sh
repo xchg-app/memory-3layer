@@ -62,7 +62,7 @@ ok "hub: what the layout does not name stays on the machine" "$(git -C "$HB" ls-
 ok "hub: a SESSION archive is sent" "$(git -C "$HB" show "main:$HK/@alice/SESSION.archive.2026-09.md")" arc
 HR="$T/hubrepo"; git init -q "$HR"; git -C "$HR" remote add origin git@github.com:o/hub.git
 case "$(cd "$HR" && on m1 state)" in *"shared hub"*) x=y ;; *) x=n ;; esac; ok "hub: one member is not a shared hub" $x n
-on m3 sync --quiet; ok "hub: second member syncs" $? 0
+on m3 sync --quiet --publish github.com/o/hub; ok "hub: second member syncs" $? 0
 ok "hub: files go under the member's login" "$(git -C "$HB" show "main:$HK/@alice/CORE.md"):$(git -C "$HB" show "main:$HK/@bob/CORE.md")" "alice knows:bob knows"
 ok "hub: identity is namespaced too" "$(git -C "$HB" show main:identity/@alice/IDENTITY.md)" alice
 ok "hub: nothing outside the layout" "$(git -C "$HB" ls-tree -r --name-only main | grep -vE '^(README\.md|contacts\.md|identity/@|projects/.*/@)' | wc -l | tr -d ' ')" 0

@@ -88,6 +88,7 @@ Each `write` line names one more hub that gets the user's own memory of the proj
 - A project with a `write` line uses only its `write` lines: `default`, `project`, `session` and `archive` do not apply to it. `write = none` keeps it on the machine. Without one the rules above work as before.
 - An unknown level is reported and sends nothing. `write` is not allowed outside a `[project]` section.
 - One hub should get `all`, or another machine receives only a part. `sync status` and the session start say when none does.
+- A hub with other members gets nothing of a project before the user says so, since what entered it stays in its history. The session start and `sync status` show how many files of each level wait, and `memory-3layer sync --publish <key>` sends them (`identity` instead of a key for the profile). A level added later waits for the same word.
 - A narrower level does not remove what was sent: a machine that takes everything from that hub would read it as a deletion. `sync status` counts such files.
 - A new machine writes the lines itself for the projects it finds in the connected hubs: `all` for a hub with no other members, and for a shared one only the levels it already holds.
 
@@ -159,7 +160,13 @@ A session can write while a sync runs. A write made after the sync copied the fi
 Two machines can change the same `CORE.md`.
 
 - Git merges changes in different parts of a file.
-- If it can't, the newer version keeps the name (by `last_updated` when the file has one, otherwise by the time of its last commit), and the other goes to `superseded/conflict-<host>/CORE.md`. Nothing is lost.
-- The agent is told at session start that a superseded version exists, and merges it with the user.
+- If it can't, the file is disputed. The storage keeps the version it had, this machine keeps its own, and the other one is put next to it, in `superseded/conflict-<host>/CORE.md`.
+- While that copy is there, the file goes to no storage, and no storage replaces it. What the other machine writes meanwhile is put next to it too. Everything else syncs as usual.
+- The agent is told after its next tool call and at every session start: merge the two into the file, then delete the copy. The next sync sends the result to every hub.
+- Only the machine that came second has something to merge, and the copy never leaves it.
 
-Archives are append-only in practice and rarely conflict. The same rule applies to them and to `IDENTITY.md`. Task journals are joined record by record instead.
+The same happens at the first sync with a storage, and after a rule is added for one that already holds the project: a file that differs is disputed, not overwritten. Files that such a storage has and this machine does not are laid out, and the session is told their names, since an old copy can bring back what was deleted long ago.
+
+An encrypted secret can't be merged: the newer version wins, and the other is kept in `superseded/`.
+
+`IDENTITY.md` follows the same rule. Archives are append-only in practice: both sides' parts are kept. Task journals are joined record by record instead.

@@ -44,6 +44,8 @@ HOST=$(hostname -s 2>/dev/null || echo unknown)
 
 MODE=full
 ALLOW_DELETES=""
+# The project whose memory may go to a shared hub for the first time in this run.
+PUBLISH=""
 # More deletions than this in one sync are held back as a likely accident.
 MAX_DELETES=${MEMORY_3LAYER_MAX_DELETES:-10}
 # A storage may refuse large files (a hub takes 1 MB a file). After a refused push, files
@@ -62,6 +64,11 @@ declare -A ACCESS=()
 # when it writes nowhere. A project that has it is not looked up in RULE.
 declare -A WRITE=()
 declare -A LEARNED=()
+# For the storage being synced: files laid out here at its last sync, what may go to a
+# shared hub by project, and how many files wait for that word, by project and level.
+declare -A SEEN=()
+declare -A APPROVED=()
+declare -A HELD=()
 declare -A LOCAL_RULES=()
 NET_WHY=""
 NET_REMOTE=""
@@ -283,6 +290,9 @@ writes() {
 goes_to() {
   # goes_to <path without the author> <address>: the file is kept in that storage.
   local k
+  # The other version of a disputed file belongs to this machine only: anywhere else it
+  # would open the same dispute again.
+  [[ "$1" != */superseded/conflict-* ]] || return 1
   if [[ ${#WRITE[@]} -gt 0 && "$1" == projects/*/* ]]; then
     k=$(path_key "$1")
     if [[ -n "${WRITE[$k]+x}" ]]; then level_of "$1"; writes "$k" "$2" "$LEVEL"; return; fi
@@ -395,9 +405,92 @@ hub_local() {
 
 lose() {
   # lose <file> <path in the data dir> <whose version it is>: keeps the losing version of
-  # a conflict next to the file. With a hub it stays on this machine.
-  local l; l=$(loser_path "$2" "$3")
-  if [[ -n "$HUB_LOGIN" ]]; then at "$l"; put "$1" "$AT"; else put "$1" "$CLONE/$l"; fi
+  # a conflict next to the file, on this machine only.
+  at "$(loser_path "$2" "$3")"; put "$1" "$AT"
+}
+
+disputed() {
+  # disputed <file on disk>: another version of it waits under superseded/conflict-*. Until
+  # the agent has merged the two and deleted that copy, the file goes to no storage and
+  # none replaces it. An encrypted secret can't be merged: there the newer one wins.
+  local d
+  [[ "$1" != *.gpg ]] || return 1
+  for d in "${1%/*}"/superseded/conflict-*/; do
+    [[ -f "$d${1##*/}" ]] && return 0
+  done
+  return 1
+}
+
+dispute() {
+  # dispute <their version> <path without the author> <whose it is>: keeps it next to the
+  # file and tells the session that works on the project.
+  local f d
+  at "$2"; f=$AT
+  for d in "${f%/*}"/superseded/conflict-*/; do
+    [[ -f "$d${f##*/}" ]] && cmp -s "$1" "$d${f##*/}" && return 0
+  done
+  lose "$1" "$2" "$3"
+  notice "$2" "SYNC CONFLICT: $f was changed on another machine in the same place. Their version: $AT. Merge the two into $f now, then delete that copy; until then the file is not synced."
+  printf '%s: changed on two machines in the same place, not synced until merged: %s\n' "$ADDR" "$f" >&2
+}
+
+notice() {
+  # notice <path without the author> <text>: said once to a session on that project, after
+  # its next tool call.
+  [[ "$1" == projects/*/* ]] || return 0
+  mkdir -p "$STATE/notices"
+  printf '%s\n' "$2" >> "$STATE/notices/$(path_key "$1" | cksum | cut -d' ' -f1)"
+}
+
+is_archive() { [[ "$1" == */CORE.archive.*.md || "$1" == */SESSION.archive*.md ]]; }
+
+pusher() {
+  # The machine that made the last commit on the remote, as a directory name.
+  local h
+  h=$(git -C "$CLONE" log -1 --format=%s "origin/$BRANCH" 2>/dev/null | sed -nE 's/^sync ([A-Za-z0-9._-]+).*/\1/p')
+  printf '%s' "${h:-remote}"
+}
+
+load_approved() {
+  # What may go to this shared hub: "<key><TAB><levels>" a line. A project that is there
+  # already was approved before this list existed, or on another machine.
+  local k levels l
+  APPROVED=()
+  [[ $HUB_SHARED -eq 1 ]] || return 0
+  if [[ -f "$CLONE.published" ]]; then
+    while IFS=$'\t' read -r k levels; do APPROVED[$k]="${APPROVED[$k]:-} $levels"; done < "$CLONE.published"
+  fi
+  remote_ref || return 0
+  while IFS= read -r k; do
+    [[ -n "$k" && -z "${APPROVED[$k]:-}" ]] || continue
+    levels=all
+    if [[ -n "${WRITE[$k]+x}" ]]; then
+      levels=$(git -C "$CLONE" ls-tree -r --name-only "origin/$BRANCH" -- "projects/$k/@$HUB_LOGIN/" | while IFS= read -r l; do
+        level_of "$l"; printf '%s\n' "$LEVEL"; done | sort -u | paste -sd' ' -)
+    fi
+    approve "$k" "$levels"
+  done < <(git -C "$CLONE" ls-tree -r --name-only "origin/$BRANCH" | sed -nE "s#^projects/(.*)/@$HUB_LOGIN/.*#\1#p; s#^(identity)/@$HUB_LOGIN/.*#\1#p" | sort -u)
+  return 0
+}
+
+approve() {
+  APPROVED[$1]="${APPROVED[$1]:-} $2"
+  printf '%s\t%s\n' "$1" "$2" >> "$CLONE.published"
+}
+
+held() {
+  # held <path without the author>: it would be the first of its level that this project
+  # gives a shared hub. What entered a hub stays in its history, so the user says so first.
+  local k levels
+  [[ $HUB_SHARED -eq 1 ]] || return 1
+  if [[ "$1" == projects/*/* ]]; then k=$(path_key "$1"); level_of "$1"; else k=identity; LEVEL=all; fi
+  case " ${APPROVED[$k]:-} " in *" $LEVEL "*|*" all "*) return 1 ;; esac
+  if [[ -n "$PUBLISH" && "$PUBLISH" == "$k" ]]; then
+    levels=$(while read -r a l; do [[ "$a" != "$ADDR" ]] || printf '%s\n' "$l"; done <<< "${WRITE[$k]:-}" | paste -sd' ' -)
+    approve "$k" "${levels:-all}"
+    return 1
+  fi
+  HELD[$k$'\t'$LEVEL]=$(( ${HELD[$k$'\t'$LEVEL]:-0} + 1 ))
 }
 
 to_clone() {
@@ -795,6 +888,8 @@ copy_out() {
     [[ -n "${LARGE[$p]:-}" ]] && { SKIPPED[$p]=1; continue; }
     at "$p"; f=$AT; c="$CLONE/$(to_clone "$p")"
     [[ -f "$c" ]] && cmp -s "$f" "$c" && continue
+    disputed "$f" && continue
+    [[ -f "$c" ]] || ! held "$p" || continue
     # What lies in _files is the user's own and can be of any size: it is held back before
     # it gets into a commit, not after the server has refused one.
     if [[ "$p" == projects/*/_files/* && $FILE_BYTES -gt 0 && $(wc -c < "$f") -gt $FILE_BYTES ]]; then
@@ -808,11 +903,14 @@ copy_out() {
       if [[ $rc -eq 1 ]]; then printf 'SECRET, stays local: %s\n' "$f"; else printf 'not checked for secrets, stays local: %s\n' "$f"; fi
       continue
     fi
-    if [[ "$first" == 1 && -f "$c" ]] && is_journal "$p"; then
-      merge_journals "$f" "$c" > "$c.merged" && mv "$c.merged" "$c"
-      continue
-    fi
-    if [[ "$first" == 1 && -f "$c" ]]; then
+    # The clone has it and this machine never laid it out from there: the first sync, or a
+    # rule added later. There is no common version to compare the two with.
+    if [[ -f "$c" && ( "$first" == 1 || ( -f "$CLONE.seen" && -z "${SEEN[$p]:-}" ) ) ]]; then
+      if is_journal "$p"; then
+        merge_journals "$f" "$c" > "$c.merged" && mv "$c.merged" "$c"; continue
+      elif [[ "$p" != *.gpg && "$p" != routing.conf ]]; then
+        dispute "$c" "$p" "$(pusher)"; continue
+      fi
       if theirs_is_newer "$f" "$c" "$(mtime "$f")" "$(mtime "$c")"; then
         lose "$f" "$p" "$HOST"
         continue
@@ -865,6 +963,7 @@ remove_deleted() {
   while IFS= read -r p; do
     [[ -n "$p" ]] || continue
     at "$p"; [[ -e "$AT" ]] && continue
+    disputed "$AT" && continue
     c=$(to_clone "$p")
     [[ -e "$CLONE/$c" ]] || continue
     goes_to "$p" "$addr" || continue
@@ -916,6 +1015,7 @@ write_aliases() {
   [[ -n "$HUB_LOGIN" || -f "$CLONE/.gitattributes" ]] || printf 'aliases.tsv merge=union\n' > "$CLONE/.gitattributes"
   while IFS=$'\t' read -r old new; do
     [[ -n "$new" ]] || continue
+    [[ $HUB_SHARED -eq 0 || -n "${APPROVED[$new]:-}" ]] || continue
     if if [[ -n "${WRITE[$new]+x}" ]]; then writes "$new" "$addr"; else [[ "$(route "$new" project)" == "$addr" ]]; fi; then
       grep -qxFe "$old"$'\t'"$new" "$CLONE/aliases.tsv" 2>/dev/null || printf '%s\t%s\n' "$old" "$new" >> "$CLONE/aliases.tsv"
     fi
@@ -971,12 +1071,11 @@ hold_large() {
 }
 
 resolve_conflicts() {
-  # Different parts of a file were merged by git already. For the rest the newer
-  # version keeps the name and the other is kept next to it, so nothing is lost.
-  local p from ours theirs tmp
+  # Different parts of a file were merged by git already. For the rest the storage keeps
+  # what it has, this machine keeps its own, and the agent merges the two.
+  local p d from ours theirs tmp
   tmp=$(mktemp -d)
-  from=$(g log -1 --format=%s "origin/$BRANCH" | sed -E 's/^sync //')
-  [[ -n "$from" ]] || from=remote
+  from=$(pusher)
   while IFS= read -r p; do
     [[ -n "$p" ]] || continue
     ours="$tmp/ours"; theirs="$tmp/theirs"
@@ -991,6 +1090,13 @@ resolve_conflicts() {
     elif [[ "$p" == aliases.tsv || "$p" == contacts.md ]]; then
       # Lists that members only add lines to.
       awk '!seen[$0]++' "$ours" "$theirs" > "$CLONE/$p"
+    elif is_archive "$p"; then
+      # Only appended to in practice: both sides' parts are kept.
+      g show ":1:$p" > "$tmp/base" 2>/dev/null || : > "$tmp/base"
+      git merge-file -p --union "$ours" "$tmp/base" "$theirs" > "$CLONE/$p"
+    elif [[ "$p" != *.gpg ]] && d=$(from_clone "$p") && [[ "$d" == identity/* || "$d" == projects/* ]]; then
+      dispute "$theirs" "$d" "$from"
+      cp "$theirs" "$CLONE/$p"
     elif theirs_is_newer "$ours" "$theirs" "$(g log -1 --format=%ct HEAD -- "$p")" "$(g log -1 --format=%ct "origin/$BRANCH" -- "$p")"; then
       d=$(from_clone "$p"); [[ -z "$d" ]] || lose "$ours" "$d" "$HOST"
       cp "$theirs" "$CLONE/$p"
@@ -1017,7 +1123,7 @@ keep_local_write() {
   # keep_local_write <path> <its path in the clone> <commit before the merge>. Sessions keep
   # writing while a sync runs. Succeeds if the data dir has a write made after copy_out and
   # it has been kept; it reaches the storage at the next sync.
-  local p=$1 c=$2 pre=$3 f before after here merged
+  local p=$1 c=$2 pre=$3 f before after here merged base
   before=$(git -C "$CLONE" rev-parse -q --verify "$pre:$c" 2>/dev/null || true)
   after=$(git -C "$CLONE" rev-parse -q --verify "HEAD:$c" 2>/dev/null || true)
   [[ "$before" == "$after" ]] && return 0
@@ -1028,15 +1134,45 @@ keep_local_write() {
     merged="$f.$$.tmp"
     merge_journals "$f" "$CLONE/$c" > "$merged" && mv -f "$merged" "$f"
   else
-    at "$(loser_path "$p" remote)"; put "$CLONE/$c" "$AT"
+    base=$(mktemp); merged="$f.$$.tmp"
+    if [[ -n "$before" ]] && git -C "$CLONE" cat-file blob "$before" > "$base" \
+       && git merge-file -p "$f" "$base" "$CLONE/$c" > "$merged" 2>/dev/null; then
+      mv -f "$merged" "$f"
+    else
+      rm -f "$merged"; dispute "$CLONE/$c" "$p" "$(pusher)"
+    fi
+    rm -f "$base"
   fi
   return 0
+}
+
+came_back() {
+  # came_back <path>: a storage new to this project here holds a file this machine does not
+  # have, though it has the project. It may be news, or deleted here long ago.
+  local k
+  [[ "$1" == projects/*/* ]] || return 0
+  k=$(path_key "$1")
+  if [[ -z "${HAD[$k]:-}" ]]; then
+    HAD[$k]=n
+    if ! printf '%s\n' "${!SEEN[@]}" | grep -qF -- "projects/$k/" && compgen -G "$DATA/projects/$k/@$ME/*" >/dev/null; then HAD[$k]=y; fi
+  fi
+  [[ "${HAD[$k]}" != y ]] || BACK[$k]+="${1#projects/"$k"/}"$'\n'
+}
+
+tell_back() {
+  local k n
+  for k in "${!BACK[@]}"; do
+    n=$(grep -c . <<< "${BACK[$k]}")
+    notice "projects/$k/CORE.md" "SYNC: the first sync of this project with $ADDR brought $n files this machine did not have: $(printf '%s' "${BACK[$k]}" | head -n 10 | paste -sd, - | sed 's/,/, /g')$([[ $n -le 10 ]] || printf ' and others'). An old copy can bring back what was deleted long ago: look at them, and delete with the user what is not wanted."
+    say "$k: $n files came from $ADDR that this machine did not have"
+  done
 }
 
 copy_in() {
   # Clone -> data dir, for files routed here. A file held back for a secret keeps its
   # local version, otherwise the older remote copy would overwrite it.
   local addr=$1 pre=$2 p c f old new
+  local -A HAD=() BACK=()
   while IFS= read -r c; do
     case "$c" in .gitattributes) continue ;; esac
     p=$(from_clone "$c")
@@ -1053,6 +1189,13 @@ copy_in() {
     goes_to "$p" "$addr" || continue
     at "$p"; f=$AT
     cmp -s "$CLONE/$c" "$f" 2>/dev/null && continue
+    if [[ -f "$f" ]] && disputed "$f"; then
+      # What the other side wrote since goes next to the first version, not over the file.
+      [[ -z "$pre" || "$(git -C "$CLONE" rev-parse -q --verify "$pre:$c" 2>/dev/null)" == "$(git -C "$CLONE" rev-parse -q --verify "HEAD:$c" 2>/dev/null)" ]] \
+        || dispute "$CLONE/$c" "$p" "$(pusher)"
+      continue
+    fi
+    [[ -f "$f" ]] || came_back "$p"
     if [[ -n "$pre" && -f "$f" ]]; then
       keep_local_write "$p" "$c" "$pre" && continue
     fi
@@ -1064,9 +1207,10 @@ copy_in() {
       [[ -n "$p" && -z "${SKIPPED[$p]:-}" ]] || continue
       # A client before 8.0.4 takes SESSION archives out of a hub on every sync.
       [[ -n "$HUB_LOGIN" && "$p" == projects/*/SESSION.*.md ]] && continue
-      goes_to "$p" "$addr" && at "$p" && rm -f "$AT"
+      goes_to "$p" "$addr" && at "$p" && ! disputed "$AT" && rm -f "$AT"
     done < <(git -C "$CLONE" diff --name-only --diff-filter=D "$pre" HEAD)
   fi
+  tell_back
   return 0
 }
 
@@ -1107,13 +1251,20 @@ note_arrivals() {
            else printf '%s' "$FIRST_ARRIVED"; fi)
 }
 
+tell_held() {
+  # What waits for the user's word before its first push to a shared hub.
+  [[ -s "$CLONE.held" && $QUIET -eq 0 ]] || return 0
+  awk -F'\t' -v a="$ADDR" '{ if (!($1 in w)) k[++n] = $1; w[$1] = w[$1] (w[$1] == "" ? "" : ", ") $2 " " $3 }
+    END { for (i = 1; i <= n; i++) printf "%s: not sent to %s yet, files by level: %s. Its members will read it, and it stays in the history. To send: memory-3layer sync --publish %s\n", k[i], a, w[k[i]], k[i] }' "$CLONE.held"
+}
+
 write_state() {
   # write_state <clone> <ok|fail> <detail>. Read by `status` and by the session context.
   printf '%s\t%s\t%s\t%s\n' "$2" "$(date +%s)" "$ADDR" "$3" > "$1.state"
 }
 
 sync_store() {
-  local ADDR=$1 CLONE BRANCH base pre first=0 lock SEAL_BAD=0
+  local ADDR=$1 CLONE BRANCH base pre first=0 lock SEAL_BAD=0 p
   HUB_LOGIN=""; HUB_SHARED=0
   local id; id=$(store_id "$ADDR")
   CLONE="$STORES/$id"
@@ -1183,14 +1334,21 @@ sync_store() {
 
   base=$(cat "$CLONE.base" 2>/dev/null || true)
   [[ -n "$base" ]] || first=1
-  SKIPPED=()
+  SKIPPED=(); SEEN=(); HELD=()
+  if [[ -f "$CLONE.seen" ]]; then
+    while IFS= read -r p; do [[ -z "$p" ]] || SEEN[$p]=1; done < "$CLONE.seen"
+  fi
   contact_row
+  load_approved
   [[ -n "$base" ]] || first_arrivals
   drop_stale_journals "$ADDR"
   # Not at the first sync: the password is checked against what the storage already holds.
   [[ -z "$base" ]] || secrets_out "$ADDR"
   load_large
   copy_out "$ADDR" "$first"
+  for p in "${!HELD[@]}"; do printf '%s\t%s\n' "$p" "${HELD[$p]}"; done | sort > "$CLONE.held"
+  [[ -s "$CLONE.held" ]] || rm -f "$CLONE.held"
+  tell_held
   remove_deleted "$ADDR"
   write_aliases "$ADDR"
   commit_local
@@ -1480,11 +1638,12 @@ cmd_status() {
         # Only memory counts: a storage can hold its own README and the like.
         case "$p" in identity/*|projects/*|routing.conf) ;; *) continue ;; esac
         if stray "$p" "$addr"; then moved=$((moved + 1))
-        elif ! goes_to "$p" "$addr"; then above=$((above + 1)); fi
+        elif [[ "$p" != */superseded/conflict-* ]] && ! goes_to "$p" "$addr"; then above=$((above + 1)); fi
       done < <(git -C "$clone" ls-files)
     fi
     printf '%s\n  state: %s%s%s\n  files here: %s, commits not pushed: %s\n' "$addr" "$st" "${rest:+ ($rest)}" \
       "${ts:+, $(date -d "@$ts" '+%F %T' 2>/dev/null || date -r "$ts" '+%F %T' 2>/dev/null)}" "$(routed_files "$addr" | wc -l | tr -d ' ')" "$ahead"
+    CLONE=$clone; ADDR=$addr; tell_held | sed 's/^/  /'
     [[ ! -s "$clone.large" ]] || printf '  %d files are over its size limit and stay on this machine only:\n%s\n' "$(grep -c . "$clone.large")" "$(sed 's/^/    /' "$clone.large")"
     # Not deleted by the client: a machine that takes the whole memory from this storage
     # would read that as a deletion and lose the files.
@@ -1503,6 +1662,7 @@ status_notes() {
   # What no storage's own lines can show: memory that goes nowhere, and rules for nothing.
   local k id n
   [[ -n "${MEMORY_3LAYER_SCOPE:-}" ]] && return 0
+  find "$DATA/identity" "$DATA/projects" -type f -path '*/superseded/conflict-*' ! -name '*.gpg' 2>/dev/null | sed 's/^/not merged, the file is not synced until this copy is merged and deleted: /'
   while IFS= read -r k; do
     n=$(current_key "$k")
     if [[ "$n" != "$k" ]]; then
@@ -1557,7 +1717,10 @@ case "$sub" in
         --pull) MODE=pull; NET_TIMEOUT=5 ;;
         --quiet) QUIET=1 ;;
         --allow-deletes) ALLOW_DELETES=1 ;;
-        *) echo "usage: sync [--pull] [--quiet] [--allow-deletes] | tick [seconds] | init <address> | status | check | route [key]" >&2; exit 2 ;;
+        --publish)
+          [[ -n "${2:-}" ]] || { echo "usage: sync --publish <key>, or identity" >&2; exit 2; }
+          PUBLISH=$2; shift ;;
+        *) echo "usage: sync [--pull] [--quiet] [--allow-deletes] [--publish <key>] | tick [seconds] | init <address> | status | check | route [key]" >&2; exit 2 ;;
       esac
       shift
     done

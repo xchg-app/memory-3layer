@@ -181,7 +181,7 @@ A search that finds nothing now says so in words, where it used to print nothing
 
 The layer keys in `storage.conf` and `routing.conf` keep their names: they name a layer, not a file.
 
-Conflicts in a journal don't use "newer wins", which would lose records. Both sides' records are joined and sorted by id. `CORE.md` conflicts go by "newer wins", the losing copy kept in `superseded/`.
+Conflicts in a journal don't use "newer wins", which would lose records. Both sides' records are joined and sorted by id. A `CORE.md` changed in the same place on two machines is merged by the agent, `docs/sync.md`.
 
 A machine that still has a closed task's journal can bring it back, and the task shows as active next to its archive. This happened during a move to a new PC: a closed journal came back six minutes after the close. So sync drops an active journal whose every record is already in the project's archive. Record ids are unique, so this needs no name matching.
 
