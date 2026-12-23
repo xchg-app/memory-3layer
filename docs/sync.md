@@ -104,7 +104,11 @@ Secret values stay out of memory, and by default out of every storage: a new mac
 
 ## Mechanics
 
-Each storage is a private git repository, cloned to `~/.local/state/memory-3layer/stores/<id>/`. The data directory stays a single plain tree, so agents, hooks and search don't know about storages. Clones are only transport.
+Each storage is a private git repository, cloned to `~/.local/state/memory-3layer/storages/<id>/`. The data directory stays a single plain tree, so agents, hooks and search don't know about storages. Clones are only transport.
+
+On the machine a file lies under its author, `projects/<key>/@<me>/CORE.md`. In a hub it lies under the login the user has there, and in a storage that is no hub under no name, as before version 10: machines with version 9 and version 10 can share a storage.
+
+Version 9 kept the clones in `stores/`. Version 10 moves them and leaves a file there. A client of version 9 on the same machine would take `@<me>` for a project and send memory to wrong paths; with the file in place it cannot start a sync, and answers `not synced`.
 
     sync, for each storage:
       fetch

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: v10.0.0 — Memory is kept by author
+
+- On the machine every file of memory now lies under its author's name, as in a hub: `identity/@<name>/IDENTITY.md`, `projects/<key>/@<name>/CORE.md`. This makes room for other people's memory beside one's own. The name is the login of the first storage, or the system user name, and is kept in `.me`.
+- The move happens by itself at the first run, and nothing is overwritten: two versions of a journal are merged, and of any other file both are kept, one under `superseded/`, and the agent is told.
+- What storages and hubs hold is unchanged. A computer still on version 9 syncs with one on version 10.
+- **Update every agent on a computer together.** After version 10 has run there, a client of version 9 finds no memory and cannot sync. It says `not synced` and changes nothing in the storage.
+- A path written down by hand has to be corrected: `identity/IDENTITY.md` is now `identity/@<name>/IDENTITY.md`. `MEMORY_3LAYER_IDENTITY` with an old path still works.
+
 ## v9.2.1 — 2026-12-23 — Memory behind a link
 
 - When the memory directory given to the client was a link to the real one, sync reported success and sent no change. It now works on the directory the link leads to.

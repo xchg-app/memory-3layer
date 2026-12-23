@@ -34,10 +34,10 @@ done
 A=$(repo alice api git@github.com:acme/api.git)
 G=$(repo alice tools https://gitlab.example.com/group/sub/tools.git)
 B=$(repo bob api https://github.com/acme/api.git)
-core() { local d="$W/$1/.local/share/memory-3layer/projects/$2"; mkdir -p "$d"; printf -- '---\ntags: [memory/l2, core]\n---\n\n# Brief\n' > "$d/CORE.md"; }
+core() { local d="$W/$1/.local/share/memory-3layer/projects/$2/@$1"; mkdir -p "$d"; printf -- '---\ntags: [memory/l2, core]\n---\n\n# Brief\n' > "$d/CORE.md"; }
 
 core alice github.com/acme/api
-cat >> "$W/alice/.local/share/memory-3layer/projects/github.com/acme/api/CORE.md" <<'MD'
+cat >> "$W/alice/.local/share/memory-3layer/projects/github.com/acme/api/@alice/CORE.md" <<'MD'
 
 # Deploy
 - The staging database is restored from the nightly dump, never from production. [user 2026-11-18]
@@ -49,7 +49,7 @@ MD
 # A hook's tick takes the snapshot; the next change of CORE.md becomes a CORE.log record.
 tick() { (cd "$A" && printf '{"hook_event_name":"PostToolUse","session_id":"a1"}' | HOME="$W/alice" CLAUDE_CODE_SESSION_ID=a1 MEMORY_3LAYER_TICK_SECONDS=999999 bash "$BIN" sync tick >/dev/null); }
 tick; sleep 1.1
-printf -- '- The new cluster needs the index before the data.\n' >> "$W/alice/.local/share/memory-3layer/projects/github.com/acme/api/CORE.md"
+printf -- '- The new cluster needs the index before the data.\n' >> "$W/alice/.local/share/memory-3layer/projects/github.com/acme/api/@alice/CORE.md"
 tick
 as alice "$A" a1 core stash 'Old deploy notes' <<< 'Deploys used to go through the jump host. Not since October.' >/dev/null
 as alice "$A" a1 task open mongo-move <<< 'Move the events collection to the new cluster without losing the TTL cleanup.' >/dev/null
@@ -63,8 +63,8 @@ as alice "$A" a3 task open rate-limit <<< 'Add a rate limit to the public search
 as alice "$A" a3 task close rate-limit <<< 'Done: 60 requests a minute per token, 429 with Retry-After.' >/dev/null
 core alice gitlab.example.com/group/sub/tools
 as alice "$G" a4 task open lint <<< 'Turn on the linter in CI.' >/dev/null
-mkdir -p "$W/alice/.local/share/memory-3layer/identity"
-printf -- '---\ntags: [memory/l0, identity]\n---\n\n# Identity (L0)\n\n- **User**: Alice. Replies in English, short.\n' > "$W/alice/.local/share/memory-3layer/identity/IDENTITY.md"
+mkdir -p "$W/alice/.local/share/memory-3layer/identity/@alice"
+printf -- '---\ntags: [memory/l0, identity]\n---\n\n# Identity (L0)\n\n- **User**: Alice. Replies in English, short.\n' > "$W/alice/.local/share/memory-3layer/identity/@alice/IDENTITY.md"
 printf 'github.com/acme/api-old\tgithub.com/acme/api\n' > "$W/alice/.local/share/memory-3layer/aliases.tsv"
 
 core bob github.com/acme/api

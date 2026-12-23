@@ -2,7 +2,7 @@
 
 This is the memory that survives a new machine or a different agent. A harness may also have memory of its own, and the two can run side by side: that memory stays a harness-local cache, and anything that must last goes here.
 
-`<home>` below is the output of `memory-3layer path home` (default `~/.local/share/memory-3layer`). `<key>` is the output of `memory-3layer key`. `memory-3layer path project` prints `<home>/projects/<key>` directly.
+`<home>` below is the output of `memory-3layer path home` (default `~/.local/share/memory-3layer`). `<key>` is the output of `memory-3layer key`. `<me>` is the name you write under, kept in `<home>/.me`. `memory-3layer path project` prints `<home>/projects/<key>/@<me>` directly, `path identity` the profile.
 
 ## Core principle
 
@@ -14,12 +14,14 @@ Notes written into a repository (`CLAUDE.md`, `.claude-docs/`) lag behind it: no
 
 | Layer | Path | Loaded | Purpose |
 |---|---|---|---|
-| **L0 Identity** | `<home>/identity/IDENTITY.md` | every session start | who the user is, hard preferences, env-wide access |
-| **L1 Knowledge** | `<home>/projects/<key>/CORE.md` | its `# Brief` at every start, the rest on demand | what is known about the project: decisions, rules, pitfalls |
-| **L2 Tasks** | `<home>/projects/<key>/_tasks/` | an index line per task at start, a task on demand | work in progress, one journal per task |
+| **L0 Identity** | `<home>/identity/@<me>/IDENTITY.md` | every session start | who the user is, hard preferences, env-wide access |
+| **L1 Knowledge** | `<home>/projects/<key>/@<me>/CORE.md` | its `# Brief` at every start, the rest on demand | what is known about the project: decisions, rules, pitfalls |
+| **L2 Tasks** | `<home>/projects/<key>/@<me>/_tasks/` | an index line per task at start, a task on demand | work in progress, one journal per task |
 | **Archive** | `CORE.archive.*`, `_tasks/archive/` | through `/recall` only | closed tasks and parts moved out of `CORE.md` |
 
 `<key>` is the project's git remote without the scheme, credentials or `.git` (`github.com/owner/repo`), so it is the same on every machine, in every worktree and in every subdirectory. The key is chosen in this order, each step falling back to the next: `MEMORY_3LAYER_KEY` in the environment (for one command run outside the project), a `.memory-3layer-key` file (set with `memory-3layer pin <key>`), the git remote, the path under `$HOME` (`local/<path>`). Use `pin` for a project with no remote, or one whose remote differs between machines. After a remote changes, `memory-3layer rekey <old> <new>` moves the memory.
+
+**Authors.** Every file in memory has one author, and lies under `@<name>/`, on the machine as in a hub. You write only under `@<me>/`.
 
 **Areas.** What is no repository (books and films, purchases, a topic several projects share) gets a memory of its own with `memory-3layer area new <name>`, at the user's word. Its key is `<space>/<name>`, the space being that of the memory hub it lives in, and a session for it is opened in the directory the command prints. An area works like a project; its other files go into `_files/` next to `CORE.md`, and its Brief says what it answers for, what the agent does by itself and what it asks about first.
 
@@ -27,7 +29,7 @@ One repository has one memory, whatever branches a session touches. Inside the r
 
 ## On session start
 
-The session-start hook injects `IDENTITY.md`, the task index and the `# Brief` of `CORE.md`. If it did not fire, read `<home>/identity/IDENTITY.md` and `<home>/projects/<key>/CORE.md` yourself before answering.
+The session-start hook injects `IDENTITY.md`, the task index and the `# Brief` of `CORE.md`. If it did not fire, read `<home>/identity/@<me>/IDENTITY.md` and `<home>/projects/<key>/@<me>/CORE.md` yourself before answering.
 
 A subagent is given `IDENTITY.md` and the `# Brief` at its start, not the tasks. It writes nothing to memory: what is worth keeping goes into its report, and the agent that started it records it.
 
@@ -69,7 +71,7 @@ Nothing about a project goes into the repository's `CLAUDE.md` or `.claude-docs/
     - Use a value → `memory-3layer secret run VAR=<name> -- <command>`. Don't print it; `get` works only in a terminal.
     - `secret://<name>` missing on this machine → ask the user for it. Don't look for a copy in transcripts or logs.
     - `memory-3layer secret scan` reports `file:line` and kind, never the value; `adopt <file>:<line> <name>` moves a found value into the store. The `guard` PreToolUse hook blocks such writes where the harness supports it; it is a net, not a substitute for this rule.
-13. **Harness memory is a source, not a store.** `memory-3layer import <harness>` shows what a harness has saved in its own memory, and `--apply` copies it to `<home>/projects/<key>/imported/<harness>/`. The copy is unreviewed: verify a note before relying on it, and move what still holds into `CORE.md`.
+13. **Harness memory is a source, not a store.** `memory-3layer import <harness>` shows what a harness has saved in its own memory, and `--apply` copies it to `<home>/projects/<key>/@<me>/imported/<harness>/`. The copy is unreviewed: verify a note before relying on it, and move what still holds into `CORE.md`.
 
 ## Hubs
 

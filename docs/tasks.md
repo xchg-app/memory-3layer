@@ -19,7 +19,7 @@ The split:
 
 ## Files
 
-    projects/<key>/
+    projects/<key>/@<me>/
       CORE.md                        what is known about the project
       CORE.archive.YYYY-MM.md        parts moved out of CORE.md, search only
       _tasks/<slug>.md               active tasks

@@ -21,11 +21,12 @@ A user is usually in several hubs: a private one for `IDENTITY.md` and personal 
 
 A hub is optional. Without one, memory is a plain directory on the machine, as it is today: no git, no login, no account.
 
-    <home>/identity/IDENTITY.md
-    <home>/projects/<key>/CORE.md
-    <home>/projects/<key>/_tasks/...
+    <home>/.me                                 the name the user writes under
+    <home>/identity/@<me>/IDENTITY.md
+    <home>/projects/<key>/@<me>/CORE.md
+    <home>/projects/<key>/@<me>/_tasks/...
 
-This directory holds only the user's own memory and has no namespaces. The `@<login>/` level exists only in a hub: sync maps `projects/<key>/<file>` to `projects/<key>/@<login>/<file>` in the hub's clone, and back. The clone stays transport, kept apart from the data directory. Other members' memory is read from the clone and is never copied into the data directory.
+The layout is that of a hub, and this directory holds only the user's own memory. `<me>` is one name for the whole machine: the first login in `storage.conf`, or the system user name when there is none, and it stays when hubs are added. A hub may know the user under another login: sync maps `projects/<key>/@<me>/<file>` to `projects/<key>/@<login>/<file>` in the hub's clone, and back. Before version 10 the local directory had no `@<me>/` level; the client moves such files under it by itself. The clone stays transport, kept apart from the data directory. Other members' memory is read from the clone and is never copied into the data directory.
 
 The client sends a hub only what the layout below names. The rest stays on the machine: `routing.conf`, `superseded/` (the losing copy of a conflict, files from before a format change), `imported/` (what was copied from a harness's own memory), and a `SESSION.md` left by version 7. The client removes from its own namespace such files that an earlier version sent.
 
@@ -190,7 +191,7 @@ How results are ranked is the service's business. Results from different provide
 
 ## Migration
 
-1. In the hub, the project's files go under `projects/<key>/@<login>/`. Sync does this by itself, and nothing moves in the local directory.
+1. In the hub, the project's files go under `projects/<key>/@<login>/`. Sync does this by itself.
 2. What a `project.md` of version 7 held is moved into `CORE.md` by hand, as lines marked `[user <date>]`: since 9.0.0 the client no longer reads it.
 3. Knowledge kept in the repository (`CLAUDE.md`, `AGENTS.md`, `.claude-docs/`) is moved by the agent: each fact checked against the code, what still holds written into `CORE.md` unmarked. Removing those files is a commit the user asks for.
 

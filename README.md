@@ -67,9 +67,9 @@ Memory has three layers, by how long a fact lives:
 
 | Layer | File | When the agent sees it | What it holds |
 |---|---|---|---|
-| Profile | `identity/IDENTITY.md` | every session | who you are, how you like to work; 25 lines at most |
-| Project knowledge | `projects/<project>/CORE.md` | its `# Brief` every session, the rest when needed | decisions, rules, pitfalls |
-| Work in progress | `projects/<project>/_tasks/` | a line per task every session, a task when needed | a journal for each unfinished piece of work |
+| Profile | `identity/@<you>/IDENTITY.md` | every session | who you are, how you like to work; 25 lines at most |
+| Project knowledge | `projects/<project>/@<you>/CORE.md` | its `# Brief` every session, the rest when needed | decisions, rules, pitfalls |
+| Work in progress | `projects/<project>/@<you>/_tasks/` | a line per task every session, a task when needed | a journal for each unfinished piece of work |
 
 Closed tasks and old parts of `CORE.md` go to an archive, which the agent finds by search. A project is a git repository, named by its address (`github.com/owner/repo`), so it has the same memory on every computer. A folder without git is named by its path.
 
