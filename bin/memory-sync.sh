@@ -652,16 +652,17 @@ remote_ref() {
 copy_out() {
   # Data dir -> clone. On the first sync the two have no common history, so a file
   # that differs follows the conflict rule instead of silently replacing the remote.
-  local addr=$1 first=$2 p f c
+  local addr=$1 first=$2 p f c rc
   while IFS= read -r p; do
     # A path that belongs to one machine stays out of a shared hub.
     [[ $HUB_SHARED -eq 1 && "$p" == projects/local/* ]] && continue
     [[ -n "${LARGE[$p]:-}" ]] && { SKIPPED[$p]=1; continue; }
     f="$DATA/$p"; c="$CLONE/$(to_clone "$p")"
     [[ -f "$c" ]] && cmp -s "$f" "$c" && continue
-    if ! bash "$SELF_DIR/memory-secrets.sh" scan "$f" >/dev/null; then
+    rc=0; bash "$SELF_DIR/memory-secrets.sh" scan "$f" >/dev/null || rc=$?
+    if [[ $rc -ne 0 ]]; then
       SKIPPED[$p]=1
-      printf 'SECRET, stays local: %s\n' "$f"
+      if [[ $rc -eq 1 ]]; then printf 'SECRET, stays local: %s\n' "$f"; else printf 'not checked for secrets, stays local: %s\n' "$f"; fi
       continue
     fi
     if [[ "$first" == 1 && -f "$c" ]] && is_journal "$p"; then

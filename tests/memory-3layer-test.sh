@@ -212,7 +212,7 @@ echo "Отчёт готов, ёлка" > "$P/notes-yo.md"
 out=$(cd "$R" && PATH="$T/fake:$PATH" m search --here отчет)
 ok "search: a word written with е finds ё" "$out" "#a,0.9,qmd://memory-3layer/projects/github.com/o/r/CORE.md"
 out=$(cd "$R" && PATH="$T/fake:$PATH" m search --here отчет готов nosuchword)
-ok "search: not all the words, the most of them" "$out" "no record has all the words; files with the most of them first:
+ok "search: not all the words, the most of them" "$out" "qmd found no record with all the words; by plain text, files with the most of them first:
 $P/notes-yo.md"
 out=$(cd "$R" && PATH="$T/fake:$PATH" m search --here готов nosuchword othersuch)
 ok "search: fewer than half of the words is nothing" "$(has "$out" "Nothing in memory matches")" y

@@ -1,5 +1,10 @@
 # Changelog
 
+## v9.1.1 — 2026-12-23 — A scan that says what it did not read
+
+- `secret scan` of a path that does not exist, or of a file or directory it may not read, printed nothing and exited 0, as if there were no secrets. It now names what was not checked and exits 2; 1 is still for a finding. Sync keeps such a file local and says why.
+- When qmd found nothing, search said that no record has all the words, which was untrue for a file qmd's index did not have yet. The line now says that qmd found none and that the files below come from plain text.
+
 ## v9.1.0 — 2026-12-23 — What a closed task leaves undone
 
 - `task close` now answers with one more line: what the result names as undone is shown to no later session, and belongs in `CORE.md` or in a task of its own. A closed task goes to the archive, and later sessions see only the first line of its result.

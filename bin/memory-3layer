@@ -1124,7 +1124,7 @@ search_qmd() {
   if [[ -n "$out" ]]; then printf '%s\n' "$out"; return 0; fi
   local -a words; read -ra words <<< "$*"
   out=$(PLAIN_MIN=$(( (${#words[@]} + 1) / 2 )) search_plain $here "$@" 2>/dev/null)
-  [[ -z "$out" ]] || printf 'no record has all the words; files with the most of them first:\n%s\n' "$out"
+  [[ -z "$out" ]] || printf 'qmd found no record with all the words; by plain text, files with the most of them first:\n%s\n' "$out"
 }
 
 search_command() {

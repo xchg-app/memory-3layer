@@ -91,6 +91,10 @@ ok "adopt rewrites all occurrences" "$(sed -n 1p "$M/d.md")" "line one secret://
 ok "adopt keeps other lines" "$(sed -n 2p "$M/d.md")" "second line"
 ok "adopt stores the value" "$(cat "$T/store/gh-token")" "$GH"
 ms scan "$M/d.md" >/dev/null; ok "clean after adopt" $? 0
+# What was not read does not pass for clean.
+echo x > "$M/n.md"; chmod 000 "$M/n.md"
+ms scan "$M/typo.md" 2>/dev/null; a=$?; ms scan "$M/n.md" 2>/dev/null; ok "scan: a missing or unreadable file is not clean" "$a$?" 22
+rm -f "$M/n.md"
 # A directory is scanned whole: a task's files are configs and scripts, not only notes.
 mkdir -p "$M/t.files"; printf 'x %s\n' "$GH" > "$M/t.files/stand.yml"
 ok "scan of a directory reads any text file" "$(ms scan "$M/t.files" | grep -c 'stand.yml:1')" 1

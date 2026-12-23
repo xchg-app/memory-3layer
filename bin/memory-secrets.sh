@@ -221,11 +221,20 @@ default_paths() {
 }
 
 cmd_scan() {
-  local found=0 f p ln kind v
+  # Exit 1 when something is found, 2 when nothing is but a part could not be read:
+  # what was not looked at must not pass for clean.
+  local found=0 unread=0 f p ln kind v
   local -a paths=()
   if [[ $# -gt 0 ]]; then paths=("$@"); else while IFS= read -r f; do paths+=("$f"); done < <(default_paths); fi
   [[ ${#paths[@]} -gt 0 ]] || return 0
+  for p in "${paths[@]}"; do
+    [[ -e "$p" ]] || { printf 'not checked, no such file: %s\n' "$p" >&2; unread=1; }
+  done
   while IFS= read -r f; do
+    if [[ -e "$f" && ( ! -r "$f" || ( -d "$f" && ! -x "$f" ) ) ]]; then
+      printf 'not checked, cannot be read: %s\n' "$f" >&2; unread=1; continue
+    fi
+    [[ -d "$f" ]] && continue
     grep -Iq . "$f" 2>/dev/null || continue   # not text, or empty
     while IFS=$'\t' read -r ln kind v; do
       printf '%s:%s\t%s\n' "$f" "$ln" "$kind"
@@ -234,9 +243,10 @@ cmd_scan() {
   done < <(for p in "${paths[@]}"; do
       # Every text file: a task's files are scripts, configs and exports, and sync holds
       # back any of them with a secret. Encrypted secrets and git's own files are left out.
-      if [[ -f "$p" ]]; then printf '%s\n' "$p"; else find -L "$p" -type f ! -name '*.gpg' ! -path '*/.git/*' 2>/dev/null; fi
+      if [[ -f "$p" ]]; then printf '%s\n' "$p"; else find -L "$p" \( -type f -o -type d \) ! -name '*.gpg' ! -path '*/.git/*' 2>/dev/null; fi
     done | sort)
-  return $found
+  [[ $found -eq 1 ]] && return 1
+  return $((unread * 2))
 }
 
 cmd_adopt() {
@@ -537,7 +547,7 @@ memory-secrets.sh — local secret store; memory holds secret://<name> reference
   sync off <address> | sync status
   run VAR=name... -- cmd     run cmd with the secrets in its environment
   get <name>                 print a value to a terminal; refused in a pipe
-  scan [path...]             report file:line and kind, exit 1 if anything is found
+  scan [path...]             report file:line and kind, exit 1 if anything is found, 2 if a part could not be read
   adopt <file>:<line> <name> move a found value into the store, leave a reference
   guard                      Claude Code PreToolUse hook (JSON on stdin)
 USAGE
