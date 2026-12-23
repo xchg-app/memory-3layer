@@ -412,6 +412,7 @@ sync_notes() {
   if [[ -n "$key" && -f "$conf" ]] && { (( BASH_VERSINFO[0] >= 4 )) || bash4 >/dev/null; }; then
     while IFS=$'\t' read -r k here; do
       case "$k" in
+        partial) printf '\n\nSYNC: no write line of [project %s] in %s says all: another machine gets only a part of this memory. Tell the user.' "$key" "$conf" ;;
         unrouted) printf '\n\nSYNC: the memory of this project goes to no storage: %s has no [project %s] rule, and the general rule is none. Tell the user: add that section with default = <address>, or with default = none to keep this project on this machine and end this note.' "$conf" "$key" ;;
       esac
     done < <(MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" \
@@ -1419,6 +1420,8 @@ hub_rows() {
     # The score orders one answer only; shown so a weak tail can be told from the top.
     s=""; [[ "$score" == - || -z "$score" ]] || s="$score "
     if [[ "$who" == "$me" ]]; then
+      # A project can be kept in several hubs, and each of them finds the same line.
+      [[ "$OWN" != *"/${path/\/@$me\///@$ME/}:$line"$'\t'* ]] || continue
       own+=$'\n'"$HOME_DIR/${path/\/@$me\///@$ME/}:$line"$'\t'"$s[$kind${title:+: $title}] $snip"
     else
       theirs+=$'\n'"$clone/$path:$line"$'\t'"$s[$who${title:+: $title}] $snip"
@@ -1442,6 +1445,8 @@ hub_covers() {
     done < <(cmd_projects | MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" \
                bash "$SELF_DIR/memory-sync.sh" scope "$addr" 2>/dev/null)
   fi
+  # Nor is a project searched as plain text again for its second hub.
+  mapfile -t dirs < <(for k in ${dirs[@]+"${dirs[@]}"}; do grep -qxF -- "$k" <<< "$COVERED" || printf '%s\n' "$k"; done)
   (( ${#dirs[@]} )) || return 0
   COVERED+="${COVERED:+$'\n'}$(printf '%s\n' "${dirs[@]}")"
   files=$(find "${dirs[@]}" -type f -name '*.md' ! -path '*/superseded/*' ! -path '*/.git/*' 2>/dev/null)

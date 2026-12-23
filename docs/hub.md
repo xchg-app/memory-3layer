@@ -15,7 +15,7 @@ A memory hub is a git repository with the layout below. It replaces what `docs/s
 - **One writer per namespace.** A member writes only under their own login. So two people never edit the same file, and a push conflict can only come from the same person's other machine.
 - **A hub holds knowledge about code, apart from the code.** The repository entry files (`CLAUDE.md`, `.claude-docs/`) stop being a memory layer. See [Migration](#migration).
 
-A user is usually in several hubs: a private one for `IDENTITY.md` and personal projects, and a team hub per team. Each project lives in one hub.
+A user is usually in several hubs: a private one for `IDENTITY.md` and personal projects, and a team hub per team. A project lives in one hub or in several, each getting the levels its `write` line names (`docs/sync.md`).
 
 ## The local directory
 
@@ -65,7 +65,7 @@ A key of the form `local/<path>` belongs to one machine. The client does not sen
 - The branch is `main`. Nothing else is pushed.
 - The tree holds regular files only: no symlinks and no submodules.
 - Inside `@<login>/` a client may write files this text does not name, and a service keeps them without reading them. A new path at the root, or directly under `identity/` or `projects/<key>/`, comes only with a new contract number.
-- Routing rules are not in the hub. Which hub holds a project is local configuration, and a new machine restores it from the hubs it connects: a project lives in the hub that has `projects/<key>/@<login>/`. The user names only the default hub, and the hub for a project found in two.
+- Routing rules are not in the hub. Which hub holds a project is local configuration, and a new machine restores it from the hubs it connects: a project lives in the hub that has `projects/<key>/@<login>/`. The user names only the default hub, and the client writes the rest.
 
 `README.md` is written by the client's `hub init` and `hub upgrade` commands and by nothing else. Who may run them is up to the hub: on a plain git hosting any member, on xchg.app only the service's own member. Its header, between two `---` lines at the top of the file:
 

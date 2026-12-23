@@ -58,6 +58,11 @@ TICK_SECONDS=${MEMORY_3LAYER_TICK_SECONDS:-300}
 
 declare -A RULE=()
 declare -A ACCESS=()
+# WRITE[<key>]: a project's `write` lines, "<address> <level>...", one a line; set and empty
+# when it writes nowhere. A project that has it is not looked up in RULE.
+declare -A WRITE=()
+declare -A LEARNED=()
+declare -A LOCAL_RULES=()
 NET_WHY=""
 NET_REMOTE=""
 declare -A SKIPPED=()
@@ -122,6 +127,7 @@ read_conf() {
       esac
       continue
     fi
+    if [[ "$k" == write ]]; then add_write "$file" "$section" "$v"; continue; fi
     case "$k" in
       default|project|session|archive) ;;
       identity) [[ -z "$section" ]] || { printf 'memory-3layer: identity is global only, ignored in [project %s]\n' "$section" >&2; continue; } ;;
@@ -131,6 +137,31 @@ read_conf() {
   done < "$file"
 }
 
+add_write() {
+  # add_write <file> <key> <address [level...]>: one more hub for a project's memory. A
+  # project the local file has rules for takes none from routing.conf.
+  local file=$1 key=$2 addr l levels=""
+  local -a w
+  read -ra w <<< "$3"
+  addr=${w[0]:-}
+  if [[ -z "$key" ]]; then
+    printf 'memory-3layer: write belongs in a [project] section, ignored in %s\n' "$file" >&2; return 0
+  fi
+  if [[ "$file" != "$LOCAL_CONF" && -n "${LOCAL_RULES[$key]:-}" ]]; then return 0; fi
+  WRITE[$key]=${WRITE[$key]:-}
+  [[ -n "$addr" && "$addr" != none ]] || return 0
+  for l in "${w[@]:1}"; do
+    case "$l" in
+      core|tasks|archive|files|all) levels+=" $l" ;;
+      # Left out, not guessed: a wrong word must never send more than was asked for.
+      *) printf 'memory-3layer: unknown level in %s, ignored: %s (core, tasks, archive, files, all)\n' "$file" "$l" >&2 ;;
+    esac
+  done
+  [[ ${#w[@]} -gt 1 ]] || levels=" core"
+  [[ -z "$levels" ]] || WRITE[$key]+="$addr$levels"$'\n'
+  return 0
+}
+
 good_key() {
   # The same test the client applies to a project key.
   [[ "$1" =~ ^[A-Za-z0-9._/-]+$ && "$1" != _unassigned* && "$1" != /* && "$1" != */ ]] || return 1
@@ -138,8 +169,10 @@ good_key() {
 }
 
 load_conf() {
-  RULE=(); ACCESS=()
+  local id
+  RULE=(); ACCESS=(); WRITE=(); LOCAL_RULES=()
   read_conf "$LOCAL_CONF"
+  for id in "${!RULE[@]}" "${!WRITE[@]}"; do id=${id%|*}; [[ -z "$id" ]] || LOCAL_RULES[$id]=1; done
   read_conf "$ROUTING_CONF"
 }
 
@@ -221,6 +254,56 @@ route_path() {
   route "$key" "$layer"
 }
 
+level_of() {
+  # level_of <path without the author>: sets LEVEL to the level of `write` that sends the
+  # file. CORE.log goes with the archive: its diffs hold what CORE.md no longer says.
+  case "$1" in
+    */_tasks/archive/*) LEVEL=archive ;;
+    */_tasks/*) LEVEL=tasks ;;
+    */_files/*) LEVEL=files ;;
+    */_secrets/*|*/imported/*|*/superseded/*) LEVEL=all ;;
+    */CORE.md) LEVEL=core ;;
+    */CORE.*|*/SESSION.*) LEVEL=archive ;;
+    *) LEVEL=all ;;
+  esac
+}
+
+writes() {
+  # writes <key> <address> [level]: a `write` line of the project sends that level there,
+  # or anything at all when no level is given.
+  local a levels
+  while read -r a levels; do
+    [[ "$a" == "$2" ]] || continue
+    [[ -n "${3:-}" ]] || return 0
+    case " $levels " in *" $3 "*|*" all "*) return 0 ;; esac
+  done <<< "${WRITE[$1]:-}"
+  return 1
+}
+
+goes_to() {
+  # goes_to <path without the author> <address>: the file is kept in that storage.
+  local k
+  if [[ ${#WRITE[@]} -gt 0 && "$1" == projects/*/* ]]; then
+    k=$(path_key "$1")
+    if [[ -n "${WRITE[$k]+x}" ]]; then level_of "$1"; writes "$k" "$2" "$LEVEL"; return; fi
+  fi
+  [[ "$(route_path "$1")" == "$2" ]]
+}
+
+key_stores() {
+  # key_stores <key> [level]: every storage that keeps the project's memory, or that level
+  # of it, one a line.
+  local a levels
+  if [[ -n "${WRITE[$1]+x}" ]]; then
+    while read -r a levels; do
+      [[ -n "$a" ]] && writes "$1" "$a" "${2:-}" && printf '%s\n' "$a"
+    done <<< "${WRITE[$1]}" | awk '!seen[$0]++'
+  else
+    a=$(route "$1" session); [[ "$a" == none ]] || printf '%s\n' "$a"
+  fi
+  return 0
+}
+
 path_key() {
   # The project key of a path under projects/, as route_path reads it.
   local p=${1#projects/}
@@ -266,6 +349,11 @@ stray() {
       STRAY_OLD=$k; STRAY_ROUTE=$(route_path "projects/$STRAY_KEY/${p#projects/"$k"/}")
     fi
   fi
+  k=${STRAY_KEY:-}
+  if [[ -n "$k" && -n "${WRITE[$k]+x}" ]]; then
+    STRAY_ROUTE=$(key_stores "$k" | paste -sd' ' -); STRAY_ROUTE=${STRAY_ROUTE:-none}
+    ! writes "$k" "$2"; return
+  fi
   [[ "$STRAY_ROUTE" != "$2" ]]
 }
 
@@ -280,7 +368,12 @@ unrouted() {
   # unrouted <key>: its memory goes to no storage, and nobody said so for this project:
   # the "none" comes from the general rules, as it does for every new project when the
   # default is none. A [project] section that says none is a decision and is left alone.
-  [[ "$(route "$1" session)" == none && -z "${RULE[$1|default]:-}${RULE[$1|session]:-}${RULE[$1|project]:-}${RULE[$1|archive]:-}" ]]
+  [[ -z "${WRITE[$1]+x}" && "$(route "$1" session)" == none && -z "${RULE[$1|default]:-}${RULE[$1|session]:-}${RULE[$1|project]:-}${RULE[$1|archive]:-}" ]]
+}
+
+partial() {
+  # partial <key>: it is written somewhere, and nowhere whole.
+  [[ -n "${WRITE[$1]:-}" && -z "$(key_stores "$1" all)" ]]
 }
 
 # --- memory hubs --------------------------------------------------------------
@@ -371,17 +464,29 @@ learn_routes() {
   # Routing is not kept in a hub. A project this member has in a hub, and no rule for on
   # this machine, lives in that hub: the rule is written to the local file. A project
   # that already has a rule is left alone, and `sync status` shows it as kept elsewhere.
-  local d key learned=0
+  # Several hubs can hold one project, so each one found in the same run adds its line. A
+  # hub with other members gets only the levels it has: more would publish the journals.
+  local d key levels l
   [[ -n "$HUB_LOGIN" && "$ADDR" != "$(first_rule '|default')" ]] || return 0
   while IFS= read -r d; do
     key=${d#projects/}; key=${key%%/@*}
-    [[ -n "$key" && -z "${RULE[$key|default]:-}${RULE[$key|session]:-}" ]] || continue
+    [[ -n "$key" ]] || continue
+    if [[ -z "${LEARNED[$key]:-}" ]]; then
+      [[ -z "${RULE[$key|default]:-}${RULE[$key|session]:-}${WRITE[$key]+x}" ]] || continue
+    elif writes "$key" "$ADDR"; then continue
+    fi
     # Not a project moved to another key: what the hub has under the old one is a leftover.
     good_key "$key" && [[ "$(current_key "$key")" == "$key" ]] || continue
+    levels=all
+    if [[ $HUB_SHARED -eq 1 ]]; then
+      levels=$(git -C "$CLONE" ls-files "projects/$key/@$HUB_LOGIN/*" | while IFS= read -r l; do
+        level_of "$(clone_path "$l")"; [[ "$LEVEL" == all ]] || printf '%s\n' "$LEVEL"; done | sort -u | paste -sd' ' -)
+      levels=${levels:-core}
+    fi
     mkdir -p "$CONFIG_DIR"
-    printf '\n[project %s]\ndefault = %s\n' "$key" "$ADDR" >> "$LOCAL_CONF"
-    RULE[$key|default]=$ADDR; learned=1
-    say "$key: found in the hub $ADDR, kept there from now on (rule added to $LOCAL_CONF)"
+    printf '\n[project %s]\nwrite = %s %s\n' "$key" "$ADDR" "$levels" >> "$LOCAL_CONF"
+    WRITE[$key]="${WRITE[$key]:-}$ADDR $levels"$'\n'; LEARNED[$key]=1
+    say "$key: found in the hub $ADDR, kept there from now on: $levels (rule added to $LOCAL_CONF)"
   done < <(git -C "$CLONE" ls-files "projects/*/@$HUB_LOGIN/*" | sed -E "s#/@$HUB_LOGIN/.*#/@#" | sort -u)
   return 0
 }
@@ -409,6 +514,9 @@ all_stores() {
   default=$(first_rule '|default')
   [[ "$default" != none ]] && printf '%s\n' "$default"
   {
+    for id in "${!WRITE[@]}"; do
+      while read -r v _; do [[ -z "$v" || "$v" == "$default" ]] || printf '%s\n' "$v"; done <<< "${WRITE[$id]}"
+    done
     for id in "${!RULE[@]}"; do
       v=${RULE[$id]}
       [[ "$v" == none || "$v" == "$default" ]] || printf '%s\n' "$v"
@@ -473,7 +581,7 @@ routed_files() {
     own_path "${p#"$DATA"/}"; p=$OWN
     case "$p" in ''|*.template.md|*.tmp|aliases.tsv|.*) continue ;; esac
     hub_local "$p" && continue
-    [[ "$(route_path "$p")" == "$addr" ]] && printf '%s\n' "$p"
+    goes_to "$p" "$addr" && printf '%s\n' "$p"
   done < <(find "$DATA" -type f | sort)
   return 0
 }
@@ -513,7 +621,7 @@ sealed_files() {
   local addr=$1 p
   while IFS= read -r p; do
     own_path "${p#"$DATA"/}"; p=$OWN
-    [[ "${p%/*}" == */_secrets && "$(route_path "$p")" == "$addr" ]] && printf '%s\n' "$p"
+    [[ "${p%/*}" == */_secrets ]] && goes_to "$p" "$addr" && printf '%s\n' "$p"
   done < <(find "$DATA/identity" "$DATA/projects" -type f -path '*/_secrets/*.gpg' 2>/dev/null | sort)
   return 0
 }
@@ -529,7 +637,7 @@ secret_files() {
       f=${f#"$SECRETS"/.projects/}; printf 'projects/%s/_secrets/%s.gpg\n' "${f%/*}" "${f##*/}"
     done
   } | while IFS= read -r p; do
-    [[ "$(route_path "$p")" == "$addr" ]] && printf '%s\n' "$p"
+    goes_to "$p" "$addr" && printf '%s\n' "$p"
   done
   return 0
 }
@@ -759,7 +867,7 @@ remove_deleted() {
     at "$p"; [[ -e "$AT" ]] && continue
     c=$(to_clone "$p")
     [[ -e "$CLONE/$c" ]] || continue
-    [[ "$(route_path "$p")" == "$addr" ]] || continue
+    goes_to "$p" "$addr" || continue
     gone+=("$c")
     # A closed task moved into the archive is not a loss.
     if [[ "$p" == projects/*/_tasks/* && "$p" != */_tasks/archive/* ]]; then
@@ -808,7 +916,7 @@ write_aliases() {
   [[ -n "$HUB_LOGIN" || -f "$CLONE/.gitattributes" ]] || printf 'aliases.tsv merge=union\n' > "$CLONE/.gitattributes"
   while IFS=$'\t' read -r old new; do
     [[ -n "$new" ]] || continue
-    if [[ "$(route "$new" project)" == "$addr" ]]; then
+    if if [[ -n "${WRITE[$new]+x}" ]]; then writes "$new" "$addr"; else [[ "$(route "$new" project)" == "$addr" ]]; fi; then
       grep -qxFe "$old"$'\t'"$new" "$CLONE/aliases.tsv" 2>/dev/null || printf '%s\t%s\n' "$old" "$new" >> "$CLONE/aliases.tsv"
     fi
   done < "$DATA/aliases.tsv"
@@ -942,7 +1050,7 @@ copy_in() {
       continue
     fi
     [[ -n "${SKIPPED[$p]:-}" ]] && continue
-    [[ "$(route_path "$p")" == "$addr" ]] || continue
+    goes_to "$p" "$addr" || continue
     at "$p"; f=$AT
     cmp -s "$CLONE/$c" "$f" 2>/dev/null && continue
     if [[ -n "$pre" && -f "$f" ]]; then
@@ -956,7 +1064,7 @@ copy_in() {
       [[ -n "$p" && -z "${SKIPPED[$p]:-}" ]] || continue
       # A client before 8.0.4 takes SESSION archives out of a hub on every sync.
       [[ -n "$HUB_LOGIN" && "$p" == projects/*/SESSION.*.md ]] && continue
-      [[ "$(route_path "$p")" == "$addr" ]] && at "$p" && rm -f "$AT"
+      goes_to "$p" "$addr" && at "$p" && rm -f "$AT"
     done < <(git -C "$CLONE" diff --name-only --diff-filter=D "$pre" HEAD)
   fi
   return 0
@@ -983,7 +1091,7 @@ note_arrivals() {
   while IFS=$'\t' read -r st p; do
     p=$(from_clone "$p")
     [[ "$p" == projects/*/_tasks/*.md && "$p" != */superseded/* && "$p" != *.files/* ]] || continue
-    [[ -z "${SKIPPED[$p]:-}" && "$(route_path "$p")" == "$addr" ]] || continue
+    [[ -z "${SKIPPED[$p]:-}" ]] && goes_to "$p" "$addr" || continue
     case "$p:$st" in
       */_tasks/archive/*:A) kind=closed ;;
       */_tasks/archive/*) continue ;;
@@ -1209,7 +1317,11 @@ cmd_route() {
   local key=${1:-} l
   load_conf
   printf 'identity  %s\n' "$(route - identity)"
-  if [[ -n "$key" ]]; then
+  if [[ -n "$key" && -n "${WRITE[$key]+x}" ]]; then
+    for l in core tasks archive files all; do
+      printf '%-9s %s\n' "$l" "$(key_stores "$key" "$l" | paste -sd' ' - | sed 's/^$/none/')"
+    done
+  elif [[ -n "$key" ]]; then
     for l in project session archive; do
       printf '%-9s %s\n' "$l" "$(route "$key" "$l")"
     done
@@ -1218,21 +1330,25 @@ cmd_route() {
 
 cmd_members() {
   # members <key>: who else keeps memory of this project in its hub, for the task index.
-  # First a line "#shared <address>" when the hub has other members at all, then
+  # For each of its hubs a line "#shared <address> <levels>" when the hub has other members
+  # at all, the levels empty for a hub that gets everything by a rule without them, then
   # "<login><TAB><directory>" per member that has this project. Reads the clone as it is.
   local key=${1:-} ADDR CLONE BRANCH d login
   [[ -n "$key" ]] || return 0
   load_conf
-  ADDR=$(route "$key" session); [[ "$ADDR" != none ]] || return 0
-  CLONE="$STORES/$(store_id "$ADDR")"; [[ -d "$CLONE/.git" ]] || return 0
-  BRANCH=$(git -C "$CLONE" symbolic-ref --short HEAD 2>/dev/null || echo main)
-  hub_mode 2>/dev/null && [[ -n "$HUB_LOGIN" ]] || return 0
-  book_has_others "$CLONE/contacts.md" && printf '#shared\t%s\n' "$ADDR"
-  for d in "$CLONE/projects/$key"/@*/; do
-    [[ -d "$d" ]] || continue
-    login=${d%/}; login=${login##*/@}
-    [[ "$login" == "$HUB_LOGIN" ]] || printf '%s\t%s\n' "$login" "${d%/}"
-  done
+  while IFS= read -r ADDR; do
+    CLONE="$STORES/$(store_id "$ADDR")"; [[ -d "$CLONE/.git" ]] || continue
+    BRANCH=$(git -C "$CLONE" symbolic-ref --short HEAD 2>/dev/null || echo main)
+    hub_mode 2>/dev/null && [[ -n "$HUB_LOGIN" ]] || continue
+    book_has_others "$CLONE/contacts.md" && printf '#shared\t%s\t%s\n' "$ADDR" "$(
+      while read -r d login; do [[ "$d" != "$ADDR" ]] || printf '%s\n' "$login"; done <<< "${WRITE[$key]:-}" | paste -sd' ' -)"
+    for d in "$CLONE/projects/$key"/@*/; do
+      [[ -d "$d" ]] || continue
+      login=${d%/}; login=${login##*/@}
+      [[ "$login" == "$HUB_LOGIN" ]] || printf '%s\t%s\n' "$login" "${d%/}"
+    done
+  done < <(key_stores "$key")
+  return 0
 }
 
 cmd_hubs() {
@@ -1242,7 +1358,7 @@ cmd_hubs() {
   local key=${1:-} ADDR CLONE BRANCH url
   local -a list
   load_conf
-  if [[ -n "$key" ]]; then list=("$(route "$key" session)"); else mapfile -t list < <(all_stores); fi
+  if [[ -n "$key" ]]; then mapfile -t list < <(key_stores "$key"); else mapfile -t list < <(all_stores); fi
   for ADDR in ${list[@]+"${list[@]}"}; do
     [[ "$ADDR" != none ]] || continue
     CLONE="$STORES/$(store_id "$ADDR")"; [[ -d "$CLONE/.git" ]] || continue
@@ -1270,7 +1386,7 @@ cmd_scope() {
   load_conf
   [[ "$(route - identity)" != "$addr" ]] || echo identity
   while IFS= read -r key; do
-    [[ -z "$key" || "$(route "$key" session)" != "$addr" ]] || printf '%s\n' "$key"
+    [[ -z "$key" ]] || ! key_stores "$key" | grep -qxF -- "$addr" || printf '%s\n' "$key"
   done
 }
 
@@ -1344,7 +1460,7 @@ cmd_check() {
 }
 
 cmd_status() {
-  local addr id clone st ts rest ahead moved p k ADDR CLONE BRANCH
+  local addr id clone st ts rest ahead moved above p k ADDR CLONE BRANCH
   load_conf
   mapfile -t stores < <(all_stores)
   [[ ${#stores[@]} -gt 0 ]] || { echo "No storage configured."; return 0; }
@@ -1354,7 +1470,7 @@ cmd_status() {
     if [[ -f "$clone.state" ]]; then
       IFS=$'\t' read -r st ts _ rest < "$clone.state"
     fi
-    ahead=0; moved=0; HUB_LOGIN=""
+    ahead=0; moved=0; above=0; HUB_LOGIN=""
     if [[ -d "$clone/.git" ]]; then
       ahead=$(git -C "$clone" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)
       ADDR=$addr; CLONE=$clone; BRANCH=$(git -C "$clone" symbolic-ref --short HEAD 2>/dev/null || echo main)
@@ -1363,12 +1479,16 @@ cmd_status() {
         p=$(from_clone "$p")
         # Only memory counts: a storage can hold its own README and the like.
         case "$p" in identity/*|projects/*|routing.conf) ;; *) continue ;; esac
-        ! stray "$p" "$addr" || moved=$((moved + 1))
+        if stray "$p" "$addr"; then moved=$((moved + 1))
+        elif ! goes_to "$p" "$addr"; then above=$((above + 1)); fi
       done < <(git -C "$clone" ls-files)
     fi
     printf '%s\n  state: %s%s%s\n  files here: %s, commits not pushed: %s\n' "$addr" "$st" "${rest:+ ($rest)}" \
       "${ts:+, $(date -d "@$ts" '+%F %T' 2>/dev/null || date -r "$ts" '+%F %T' 2>/dev/null)}" "$(routed_files "$addr" | wc -l | tr -d ' ')" "$ahead"
     [[ ! -s "$clone.large" ]] || printf '  %d files are over its size limit and stay on this machine only:\n%s\n' "$(grep -c . "$clone.large")" "$(sed 's/^/    /' "$clone.large")"
+    # Not deleted by the client: a machine that takes the whole memory from this storage
+    # would read that as a deletion and lose the files.
+    [[ $above -eq 0 ]] || printf '  %d files there are of levels this machine does not send to it. They were sent earlier or by another machine, and stay until removed by hand.\n' "$above"
     if [[ $moved -gt 0 ]]; then
       printf '  %d files here are routed elsewhere by this machine. On a new machine that usually means a missing [project] rule in %s; after a deliberate move they stay here and in history until removed by hand.\n' "$moved" "$LOCAL_CONF"
       if [[ -s "$clone.elsewhere" ]]; then
@@ -1389,10 +1509,12 @@ status_notes() {
       printf 'left over: projects/%s is memory under an old key of %s, which sessions use now. Nothing reads or syncs it; compare and remove it by hand.\n' "$k" "$n"
       continue
     fi
+    partial "$k" && printf 'not whole: no write line of [project %s] in %s says all, so another machine gets only a part of its memory.\n' "$k" "$LOCAL_CONF"
     unrouted "$k" && printf 'not synced: %s has memory and no rule, so it goes to no storage. Add [project %s] with default = <address> to %s, or default = none there to keep it on this machine.\n' "$k" "$k" "$LOCAL_CONF"
   done < <(memory_keys)
-  for id in "${!RULE[@]}"; do
+  for id in "${!RULE[@]}" "${!WRITE[@]}"; do
     k=${id%|*}; [[ -n "$k" ]] || continue
+    [[ "$id" != *"|"* || -z "${WRITE[$k]+x}" ]] || printf 'note: [project %s] has write lines, so its %s rule is not used\n' "$k" "${id#*|}"
     n=$(current_key "$k")
     if [[ "$n" != "$k" ]]; then
       printf 'note: [project %s] is a rule for an old key: the project is %s now, and the rule does not apply to it\n' "$k" "$n"
@@ -1409,6 +1531,7 @@ cmd_notes() {
   [[ -n "$key" ]] || return 0
   load_conf 2>/dev/null
   [[ -n "$(all_stores)" ]] || return 0
+  ! partial "$key" || printf 'partial\n'
   if unrouted "$key"; then
     compgen -G "$DATA/projects/$key/@$ME/*" >/dev/null && printf 'unrouted\n'
     return 0

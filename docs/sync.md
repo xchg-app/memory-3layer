@@ -69,6 +69,28 @@ A new machine needs one address, the default storage. A rule that must not be vi
 
 With `default = none` a new project is synced nowhere until it has a section of its own. Its session start and `sync status` say so; `default = none` in the project's section keeps it on the machine without the note. `rekey` and `pin` move a project's section to the new key. `sync status` also reports a section whose key is broken, belongs to a project that was moved to another key, or has no memory on this machine.
 
+## Several hubs for one project
+
+    [project gitlab.example.com/team/app]
+    write = git@gitlab.example.com:alice/memory.git all
+    write = git@gitlab.example.com:team/memory.git core
+
+Each `write` line names one more hub that gets the user's own memory of the project, and brings back what the user's other machines sent there. After the address come the levels; with none it is `core`:
+
+| Level | What it sends |
+|---|---|
+| `core` | `CORE.md` |
+| `tasks` | open task journals with their files |
+| `archive` | closed tasks, `CORE.archive.*`, `SESSION.archive.*`, and `CORE.log.*`, whose diffs hold what `CORE.md` no longer says |
+| `files` | `_files/` |
+| `all` | all of the above, and what no level names: encrypted secrets, imported notes |
+
+- A project with a `write` line uses only its `write` lines: `default`, `project`, `session` and `archive` do not apply to it. `write = none` keeps it on the machine. Without one the rules above work as before.
+- An unknown level is reported and sends nothing. `write` is not allowed outside a `[project]` section.
+- One hub should get `all`, or another machine receives only a part. `sync status` and the session start say when none does.
+- A narrower level does not remove what was sent: a machine that takes everything from that hub would read it as a deletion. `sync status` counts such files.
+- A new machine writes the lines itself for the projects it finds in the connected hubs: `all` for a hub with no other members, and for a shared one only the levels it already holds.
+
 ## Access
 
 Sync runs plain git, so what already works for git works here: `~/.ssh/config`, an agent, credential helpers. For one storage, add a section to `storage.conf`:

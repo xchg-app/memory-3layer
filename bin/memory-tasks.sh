@@ -300,8 +300,12 @@ others() {
   # from the hub's clone and are not this session's tasks.
   local all=${1:-} login dir f n total=0 who="" hub=""
   [[ -n "${MEMORY_3LAYER_MEMBERS:-}" ]] || return 0
-  while IFS=$'\t' read -r login dir; do
-    [[ "$login" == "#shared" ]] && { hub=$dir; continue; }
+  while IFS=$'\t' read -r login dir n; do
+    if [[ "$login" == "#shared" ]]; then
+      case " $n " in "  "|*" all "*) hub="This project's memory is in a shared hub: its other members read everything written here." ;;
+        *) [[ -n "$hub" ]] || hub="A shared hub gets a part of this project's memory ($n): its other members read that." ;; esac
+      continue
+    fi
     [[ -n "$dir" ]] || continue
     n=0; for f in "$dir"/_tasks/*.md; do [[ -f "$f" ]] && n=$((n + 1)); done
     [[ $n -gt 0 ]] || continue
@@ -312,7 +316,7 @@ others() {
     fi
   done <<< "$MEMORY_3LAYER_MEMBERS"
   [[ -n "$all" ]] && return 0
-  [[ -z "$hub" ]] || printf "This project's memory is in a shared hub: its other members read everything written here.\n"
+  [[ -z "$hub" ]] || printf '%s\n' "$hub"
   [[ $total -eq 0 ]] || printf "Other members' open tasks: %d (%s). To see them: memory-3layer state --all\n" "$total" "$who"
 }
 
