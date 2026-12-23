@@ -61,7 +61,7 @@ CONFIG_FILE="${MEMORY_3LAYER_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/memory-3l
 
 if [[ $DRY_RUN -eq 0 ]]; then
   mkdir -p "$CLAUDE_HOME/hooks" "$CLAUDE_HOME/commands" "$CLAUDE_HOME/bin" \
-           "$DATA_HOME/identity" "$DATA_HOME/projects" "$(dirname "$CONFIG_FILE")"
+           "$DATA_HOME/projects" "$(dirname "$CONFIG_FILE")"
 fi
 
 # --- Protocol + tooling (safe to overwrite, backup if differs) ---
@@ -85,14 +85,17 @@ say ""
 # --- IDENTITY.md (L0 — USER DATA, NEVER overwrite) ---
 
 say "L0 identity:"
-if [[ ! -f "$DATA_HOME/identity/IDENTITY.md" ]]; then
-  do_or_dry "cp '$SRC/memory/IDENTITY.md' '$DATA_HOME/identity/IDENTITY.md'"
-  say "  + $DATA_HOME/identity/IDENTITY.md (template, please edit)"
+ID="$DATA_HOME/identity/IDENTITY.md"
+# The client knows whose name the file lies under, and brings memory of version 9 to it.
+[[ $DRY_RUN -eq 1 ]] || { ID=$(MEMORY_3LAYER_HOME="$DATA_HOME" MEMORY_3LAYER_IDENTITY="" bash "$SRC/bin/memory-3layer" path identity) && mkdir -p "${ID%/*}"; }
+if [[ ! -f "$ID" ]]; then
+  do_or_dry "cp '$SRC/memory/IDENTITY.md' '$ID'"
+  say "  + $ID (template, please edit)"
   say "  ★ EDIT THIS FILE (hard cap 25 lines: who you are, OS, prefs, env creds)"
 else
-  do_or_dry "cp '$SRC/memory/IDENTITY.md' '$DATA_HOME/identity/IDENTITY.template.md'"
-  say "  = $DATA_HOME/identity/IDENTITY.md (preserved — your data)"
-  say "    reference template available at: $DATA_HOME/identity/IDENTITY.template.md"
+  do_or_dry "cp '$SRC/memory/IDENTITY.md' '${ID%.md}.template.md'"
+  say "  = $ID (preserved — your data)"
+  say "    reference template available at: ${ID%.md}.template.md"
 fi
 say ""
 
@@ -153,7 +156,7 @@ say ""
 say "Next steps:"
 if [[ ! -f "$DATA_HOME/identity/IDENTITY.md" ]] || \
    grep -q "<your name" "$DATA_HOME/identity/IDENTITY.md" 2>/dev/null; then
-  say "  1. Edit $DATA_HOME/identity/IDENTITY.md (≤25 lines)"
+  say "  1. Edit $ID (≤25 lines)"
 fi
 say "  2. Optional: install retrieval tools (qmd, ctags, ripgrep) — see INSTALL.md"
 say "  3. Start a new Claude Code session — hooks fire automatically"

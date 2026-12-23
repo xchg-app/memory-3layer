@@ -15,6 +15,7 @@ set -u
 
 STORE="${MEMORY_3LAYER_SECRETS:-${XDG_DATA_HOME:-$HOME/.local/share}/memory-3layer-secrets}"
 MEMORY_HOME="${MEMORY_3LAYER_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/memory-3layer}"
+ME="${MEMORY_3LAYER_ME:-$(head -n 1 "$MEMORY_HOME/.me" 2>/dev/null)}"
 CLAUDE_HOME="${CLAUDE_HOME:-$HOME/.claude}"
 PKEY="${MEMORY_3LAYER_PROJECT_KEY:-}"
 IGNORE_MARK='secret-scan:ignore'
@@ -92,8 +93,8 @@ sealed_copy() {
   # sealed_copy <secret file>: its encrypted copy in the data directory, where sync puts it.
   local f=$1 name=${1##*/}
   case "$f" in
-    "$STORE"/.projects/*) f=${f#"$STORE"/.projects/}; printf '%s/projects/%s/_secrets/%s.gpg' "$MEMORY_HOME" "${f%/*}" "$name" ;;
-    *) printf '%s/identity/_secrets/%s.gpg' "$MEMORY_HOME" "$name" ;;
+    "$STORE"/.projects/*) f=${f#"$STORE"/.projects/}; printf '%s/projects/%s/@%s/_secrets/%s.gpg' "$MEMORY_HOME" "${f%/*}" "$ME" "$name" ;;
+    *) printf '%s/identity/@%s/_secrets/%s.gpg' "$MEMORY_HOME" "$ME" "$name" ;;
   esac
 }
 

@@ -32,6 +32,8 @@ _env_home="${MEMORY_3LAYER_HOME:-}"
 # The environment beats the config file, the config file beats the default.
 HOME_DIR="${_env_home:-${MEMORY_3LAYER_HOME:-$DATA_ROOT/memory-3layer}}"
 SECRETS_DIR="${MEMORY_3LAYER_SECRETS:-$DATA_ROOT/memory-3layer-secrets}"
+# shellcheck source=bin/memory-lib.sh
+source "$SELF_DIR/memory-lib.sh"
 
 UNASSIGNED=_unassigned
 PIN_FILE=.memory-3layer-key
@@ -130,11 +132,14 @@ stored_key() {
   dir=$(cd "$1" 2>/dev/null && pwd -P) && store=$(cd "$HOME_DIR/projects" 2>/dev/null && pwd -P) || return 1
   [[ "$dir" == "$store"/* ]] || return 1
   rel=${dir#"$store"/}/
-  rel=${rel%%/_tasks/*}; rel=${rel%%/_files/*}; rel=${rel%/}
-  while [[ ! -f "$store/$rel/CORE.md" && ! -d "$store/$rel/_tasks" ]]; do
-    [[ "$rel" == */* ]] || return 1
-    rel=${rel%/*}
-  done
+  if [[ "/$rel" == */@* ]]; then rel=${rel%%/@*}
+  else
+    rel=${rel%/}
+    while ! compgen -G "$store/$rel/@*" >/dev/null; do
+      [[ "$rel" == */* ]] || return 1
+      rel=${rel%/*}
+    done
+  fi
   valid_key "$rel" && printf '%s' "$rel"
 }
 
@@ -175,8 +180,100 @@ project_key() {
   follow_redirect "$key"
 }
 
-project_dir() { printf '%s/projects/%s' "$HOME_DIR" "$(project_key "${1:-$PWD}")"; }
-identity_file() { printf '%s/identity/IDENTITY.md' "$HOME_DIR"; }
+# Every file of memory has one author and lies under that author's @<name>; $ME is this
+# user's name, kept in <home>/.me. own_dir <key> is the user's own memory of a project.
+own_dir() { printf '%s/projects/%s/@%s' "$HOME_DIR" "$1" "$ME"; }
+project_dir() { own_dir "$(project_key "${1:-$PWD}")"; }
+identity_file() { printf '%s/identity/@%s/IDENTITY.md' "$HOME_DIR" "$ME"; }
+
+find_me() {
+  # The name once chosen stays: directories carry it. The first choice is the login of the
+  # first storage that has one, then the system's user name.
+  local n=""
+  [[ -s "$HOME_DIR/.me" ]] && n=$(head -n 1 "$HOME_DIR/.me")
+  [[ -n "$n" ]] || n=$(sed -nE 's/^[[:space:]]*login[[:space:]]*=[[:space:]]*([^[:space:]#]+).*/\1/p' "$(dirname "$CONFIG_FILE")/storage.conf" 2>/dev/null | head -n 1)
+  [[ -n "$n" ]] || n=${USER:-$(id -un 2>/dev/null)}
+  n=$(printf '%s' "$n" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9._-' '-' | sed -e 's/^[^a-z0-9]*//')
+  ME=${n:-me}
+  export MEMORY_3LAYER_ME="$ME"
+}
+
+no_author() {
+  # Files of memory that lie under no author, as clients before 10 put them: the path here
+  # and, after a tab, the path they belong at. An @ inside a project's own files is a name.
+  [[ -d "$HOME_DIR/identity" || -d "$HOME_DIR/projects" ]] || return 0
+  find "$HOME_DIR/identity" "$HOME_DIR/projects" -type f 2>/dev/null | H="$HOME_DIR/" M="@$ME" awk '
+    BEGIN { h = ENVIRON["H"]; me = ENVIRON["M"]; inner = "/(_tasks|_files|_secrets|imported|superseded)/" }
+    { p = substr($0, length(h) + 1); i = index(p, "/@")
+      if (i && substr(p, 1, i) !~ inner) next
+      if (p ~ /^identity\//) { k = "identity"; rest = substr(p, 10) }
+      else {
+        if (match(p, inner)) k = substr(p, 1, RSTART - 1); else { k = p; sub(/\/[^\/]*$/, "", k) }
+        rest = substr(p, length(k) + 2)
+      }
+      print p "\t" k "/" me "/" rest }'
+}
+
+lay_out() {
+  # Puts what lies under no author under this user: once after an update from 9, and again
+  # when a client of version 9 left on this machine has written the old way.
+  local list f to here c n=0 first=0
+  [[ -d "$HOME_DIR" ]] || return 0
+  [[ -s "$HOME_DIR/.me" ]] || first=1
+  retire_9
+  list=$(no_author)
+  if [[ -n "$list" ]]; then
+    while IFS=$'\t' read -r f to; do
+      [[ -n "$f" && -f "$HOME_DIR/$f" ]] || continue
+      here="$HOME_DIR/$f"; to="$HOME_DIR/$to"
+      mkdir -p "${to%/*}" || die "cannot create ${to%/*}"
+      if [[ -e "$to" ]]; then
+        cmp -s "$here" "$to" && { rm -f "$here"; continue; }
+        if is_journal "$f"; then
+          merge_journals "$to" "$here" > "$to.$$.tmp" && mv -f "$to.$$.tmp" "$to" && rm -f "$here"; continue
+        fi
+        # Version 9 did not see the file it wrote anew, so the one here stays, and the
+        # session is told of the other.
+        c="${to%/*}/superseded/conflict-version-9"; mkdir -p "$c"; to="$c/${to##*/}"
+      fi
+      mv -f "$here" "$to" || die "cannot move $here"
+      n=$((n + 1))
+    done <<< "$list"
+    find "$HOME_DIR/identity" "$HOME_DIR/projects" -depth -type d -empty -delete 2>/dev/null
+    (( ! first )) || printf 'memory-3layer: memory is now kept by author: %d files moved under @%s in %s\n' "$n" "$ME" "$HOME_DIR" >&2
+  fi
+  (( ! first )) || printf '%s\n' "$ME" > "$HOME_DIR/.me"
+  return 0
+}
+
+retire_9() {
+  # A client of version 9 that is still on this machine, in an open session or in another
+  # harness, must not sync memory laid out by author: it takes @<name> for a directory of
+  # its own and sends everything a second time. The clones move to storages/, and a file
+  # in the place of stores/ stops its sync before it starts.
+  local old="$STATE_DIR/stores" new="$STATE_DIR/storages" c lock i
+  local -a locks=()
+  [[ ! -f "$old" ]] || return 0
+  if [[ -d "$old" ]]; then
+    for c in "$old"/*/; do
+      c=${c%/}; [[ -d "$c/.git" ]] || continue
+      lock="$c.lock"
+      for (( i = 0; i < ${MEMORY_3LAYER_LOCK_WAIT:-30}; i++ )); do
+        mkdir "$lock" 2>/dev/null && { locks+=("$lock"); break; }
+        [[ -z "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]] || rmdir "$lock" 2>/dev/null
+        sleep 1
+      done
+      if (( i == ${MEMORY_3LAYER_LOCK_WAIT:-30} )); then
+        [[ ${#locks[@]} -eq 0 ]] || rmdir "${locks[@]}" 2>/dev/null
+        die "a sync is running, so memory could not be brought to the layout of version 10. Try again in a minute"
+      fi
+    done
+    [[ ! -e "$new" ]] || die "both $old and $new are there: look which one is newer and move the other away"
+    mv "$old" "$new" || die "cannot move $old"
+    rmdir "$new"/*.lock 2>/dev/null
+  fi
+  mkdir -p "$STATE_DIR" && printf 'memory-3layer 10 keeps its clones in storages/. This file stops the sync of version 9, which cannot read the new layout: update that client.\n' > "$old"
+}
 
 # MEMORY_3LAYER_IDENTITY in the environment of one process gives its session another
 # profile: an absolute path to the file to show in place of the owner's, or "off" for
@@ -293,12 +390,12 @@ sync_notes() {
   if (( BASH_VERSINFO[0] < 4 )) && [[ -f "$(dirname "$CONFIG_FILE")/storage.conf" ]] && ! bash4 >/dev/null; then
     printf '\n\nSYNC: not running, it needs bash 4 or newer and this is %s. Tell the user: brew install bash' "$BASH_VERSION"
   fi
-  for f in "$STATE_DIR"/stores/*.state; do
+  for f in "$STATE_DIR"/storages/*.state; do
     [[ -f "$f" ]] || continue
     IFS=$'\t' read -r st _ addr rest < "$f"
     [[ "$st" == fail ]] && printf '\n\nSYNC: storage %s: %s, so this may not be the latest data from other machines. Tell the user; memory-3layer sync check explains the fix.' "$addr" "$rest"
   done
-  for f in "$STATE_DIR"/stores/*.large; do
+  for f in "$STATE_DIR"/storages/*.large; do
     [[ -s "$f" ]] || continue
     IFS=$'\t' read -r _ _ addr _ < "${f%.large}.state"
     printf '\n\nSYNC: %d files are over the size limit of storage %s and stay on this machine only, the first: %s. Tell the user: make them smaller or delete them; the rest of memory is synced.' "$(grep -c . "$f")" "$addr" "$(head -n1 "$f")"
@@ -310,7 +407,7 @@ sync_notes() {
     while IFS=$'\t' read -r k here there was; do
       [[ "$k" == "$key" ]] || continue
       printf '\n\nSYNC ROUTE: storage %s holds memory of this project%s, but this machine routes it to %s: what is there is not laid out here, and changes don'"'"'t reach it. Tell the user: usually storage.conf on this machine lacks a [project %s] rule (memory-3layer sync route %s). After a deliberate move, the old copy can be removed from that storage by hand.' "$here" "${was:+ under its old key $was}" "$there" "$key" "$key"
-    done < <(cat "$STATE_DIR"/stores/*.elsewhere 2>/dev/null)
+    done < <(cat "$STATE_DIR"/storages/*.elsewhere 2>/dev/null)
   fi
   if [[ -n "$key" && -f "$conf" ]] && { (( BASH_VERSINFO[0] >= 4 )) || bash4 >/dev/null; }; then
     while IFS=$'\t' read -r k here; do
@@ -412,7 +509,7 @@ cmd_hint() {
   [[ "$input" =~ \"cwd\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && cwd=${BASH_REMATCH[1]}
   target="the project's CORE.md (memory-3layer path project)"
   [[ -n "$cwd" && -d "$cwd" ]] && key=$(cd "$cwd" && project_key "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" 2>/dev/null) \
-    && in_scope "$key" && target="$HOME_DIR/projects/$key/CORE.md"
+    && in_scope "$key" && target="$(own_dir "$key")/CORE.md"
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$(json_escape "This is $harness's own memory: a cache on this machine, which another machine or another agent will not see. The write goes through. What must last goes into memory-3layer as well: a fact about the project into $target, about the user into IDENTITY.md at their word. (Said once a session.)")"
 }
 
@@ -423,7 +520,7 @@ bound_elsewhere() {
   local s="${CLAUDE_CODE_SESSION_ID:-}" k t
   [[ -n "$1" && "$s" =~ ^[A-Za-z0-9_-]+$ && -f "$STATE_DIR/bindings/$s" ]] || return 1
   IFS=$'\t' read -r k t < "$STATE_DIR/bindings/$s"
-  [[ "$t" == "$1" && -f "$HOME_DIR/projects/$k/_tasks/$1.md" ]] || return 1
+  [[ "$t" == "$1" && -f "$(own_dir "$k")/_tasks/$1.md" ]] || return 1
   [[ ! -f "$(project_dir)/_tasks/$1.md" ]] || return 1
   printf '%s' "$k"
 }
@@ -708,7 +805,7 @@ cmd_precompact() {
   bf="$STATE_DIR/bindings/$sid"
   if [[ -n "$sid" && -f "$bf" ]]; then
     IFS=$'\t' read -r k slug < "$bf"
-    [[ -n "$k" && -n "$slug" && -f "$HOME_DIR/projects/$k/_tasks/$slug.md" ]] || slug=""
+    [[ -n "$k" && -n "$slug" && -f "$(own_dir "$k")/_tasks/$slug.md" ]] || slug=""
   fi
   if [[ -z "$slug" ]]; then
     open=$(ls "$pd/_tasks" 2>/dev/null | sed -n 's/\.md$//p' | paste -sd, - | sed 's/,/, /g')
@@ -835,12 +932,12 @@ cmd_import() {
     if [[ "$dir" == - ]]; then
       # Kept rather than dropped: a person can assign these later.
       if key=$(alias_for "$label"); then :; else
-        key="$UNASSIGNED/$label"; [[ -f "$HOME_DIR/projects/$key/imported/$harness/${file##*/}" ]] || unknown=$((unknown + 1))
+        key="$UNASSIGNED/$label"; [[ -f "$(own_dir "$key")/imported/$harness/${file##*/}" ]] || unknown=$((unknown + 1))
       fi
     else
       key=$(project_key "$dir")
     fi
-    dest="$HOME_DIR/projects/$key/imported/$harness/${file##*/}"
+    dest="$(own_dir "$key")/imported/$harness/${file##*/}"
     if [[ -f "$dest" ]] && cmp -s "$file" "$dest"; then
       same=$((same + 1)); continue
     fi
@@ -909,6 +1006,7 @@ move_tree() {
       mkdir -p "${dest%/*}" && mv "$f" "$dest" || die "cannot move $f"
     done < <(find "$src" -type f)
     find "$src" -depth -type d -empty -delete
+    rmdir "${src%/*}" 2>/dev/null
   fi
   printf '%d moved, %d identical dropped, %d kept under superseded/' "$moved" "$dup" "$old"
 }
@@ -948,7 +1046,7 @@ cmd_assign() {
   [[ "$label" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad folder name '$label'"
   valid_key "$key" || die "bad key '$key'"
   remember_alias "$label" "$key"
-  res=$(move_tree "$HOME_DIR/projects/$UNASSIGNED/$label" "$HOME_DIR/projects/$key" "$label")
+  res=$(move_tree "$(own_dir "$UNASSIGNED/$label")" "$(own_dir "$key")" "$label")
   printf '%s -> %s: %s\n' "$label" "$key" "$res"
 }
 
@@ -962,7 +1060,7 @@ cmd_rekey() {
   [[ "$old" != "$new" ]] || die "the keys are the same"
   [[ "$(follow_redirect "$new")" != "$old" ]] || die "'$new' already redirects to '$old'"
   remember_alias "$old" "$new"
-  res=$(move_tree "$HOME_DIR/projects/$old" "$HOME_DIR/projects/$new" "${old//\//_}")
+  res=$(move_tree "$(own_dir "$old")" "$(own_dir "$new")" "${old//\//_}")
   # The project's own secrets follow it.
   if [[ -d "$SECRETS_DIR/.projects/$old" && ! -e "$SECRETS_DIR/.projects/$new" ]]; then
     mkdir -p "$SECRETS_DIR/.projects/${new%/*}" && mv "$SECRETS_DIR/.projects/$old" "$SECRETS_DIR/.projects/$new"
@@ -987,7 +1085,7 @@ cmd_pin() {
   fi
   res="nothing to move"
   if [[ "$old" != "$key" && -d "$HOME_DIR/projects/$old" ]]; then
-    res=$(move_tree "$HOME_DIR/projects/$old" "$HOME_DIR/projects/$key" "${old//\//_}")
+    res=$(move_tree "$(own_dir "$old")" "$(own_dir "$key")" "${old//\//_}")
     move_rule "$old" "$key"
   fi
   printf 'pinned %s to %s: %s\n' "$root" "$key" "$res"
@@ -1024,7 +1122,7 @@ cmd_area() {
   [[ -n "$space" ]] && valid_key "$key" || die "the hub $addr names no space. Set it in the hub: memory-3layer hub upgrade <clone dir> --space <host>/<name>"
   in_scope "$key" || die "$key is outside this session's MEMORY_3LAYER_SCOPE"
   [[ "$(follow_redirect "$key")" == "$key" ]] || die "$key was moved to $(follow_redirect "$key")"
-  dir="$HOME_DIR/projects/$key"
+  dir=$(own_dir "$key")
   [[ ! -e "$dir" ]] || die "$key is there already: $dir"
   # A rule of its own, so that the area never follows a default into another storage.
   conf="$(dirname "$CONFIG_FILE")/storage.conf"
@@ -1033,6 +1131,7 @@ cmd_area() {
   fi
   [[ "$(sync_cmd route "$key" | awk '$1 == "session" { print $2 }')" == "$addr" ]] || die "$conf has another rule for $key: fix it there first"
   mkdir -p "$dir/_files" || die "cannot create $dir"
+  [[ -s "$HOME_DIR/.me" ]] || printf '%s\n' "$ME" > "$HOME_DIR/.me"
   cat > "$dir/CORE.md" <<EOF
 ---
 last_updated: $(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -1056,8 +1155,7 @@ cmd_projects() {
   # Keys that have memory. A key is also the repo's address, for cloning on a new machine.
   [[ -d "$HOME_DIR/projects" ]] || return 0
   find "$HOME_DIR/projects" -type f \( -name 'CORE.md' -o -path '*/imported/*' -o -path '*/_tasks/*' \) \
-    | grep -vE '/(superseded|_files)/' \
-    | sed "s#^$HOME_DIR/projects/##" | sed -E -e 's#/imported/.*##' -e t -e 's#/_tasks/.*##' -e t -e 's#/[^/]+$##' | sort -u | scope_keys
+    | sed "s#^$HOME_DIR/projects/##" | grep -vE '/(superseded|_files)/' | sed -n 's#/@.*##p' | sort -u | scope_keys
 }
 
 cmd_search() {
@@ -1321,7 +1419,7 @@ hub_rows() {
     # The score orders one answer only; shown so a weak tail can be told from the top.
     s=""; [[ "$score" == - || -z "$score" ]] || s="$score "
     if [[ "$who" == "$me" ]]; then
-      own+=$'\n'"$HOME_DIR/${path/\/@$me\//\/}:$line"$'\t'"$s[$kind${title:+: $title}] $snip"
+      own+=$'\n'"$HOME_DIR/${path/\/@$me\///@$ME/}:$line"$'\t'"$s[$kind${title:+: $title}] $snip"
     else
       theirs+=$'\n'"$clone/$path:$line"$'\t'"$s[$who${title:+: $title}] $snip"
     fi
@@ -1351,8 +1449,8 @@ hub_covers() {
   # An index that is not in the clone yet is newer than it: compare with the clone then.
   [[ "$idx" == - ]] || git -C "$clone" cat-file -e "$idx^{commit}" 2>/dev/null || idx=HEAD
   fresh=$(paste <(printf '%s\n' "$files" | git hash-object --no-filters --stdin-paths) <(printf '%s\n' "$files") \
-    | awk -F'\t' -v home="$HOME_DIR/" -v me="/@$me/" '
-        FILENAME != "-" { split($1, a, " "); p = $2; i = index(p, me); if (i && p !~ /\/SESSION\.[^\/]*$/) have[a[3] "\t" home substr(p, 1, i) substr(p, i + length(me))] = 1; next }
+    | awk -F'\t' -v home="$HOME_DIR/" -v me="/@$me/" -v ours="/@$ME/" '
+        FILENAME != "-" { split($1, a, " "); p = $2; i = index(p, me); if (i && p !~ /\/SESSION\.[^\/]*$/) have[a[3] "\t" home substr(p, 1, i - 1) ours substr(p, i + length(me))] = 1; next }
         !(($1 "\t" $2) in have) { print $2 }' <( [[ "$idx" == - ]] || git -C "$clone" ls-tree -r "$idx" ) -)
   [[ -n "$fresh" ]] || return 0
   mapfile -t list <<< "$fresh"
@@ -1489,8 +1587,19 @@ memory-3layer — agent memory that belongs to no harness
 USAGE
 }
 
+find_me
+if [[ "${MEMORY_3LAYER_IDENTITY:-}" == */identity/* && ! -e "$MEMORY_3LAYER_IDENTITY" ]]; then
+  # A profile in the identity directory, named by its path from before 10.
+  _p="${MEMORY_3LAYER_IDENTITY%/*}/@$ME/${MEMORY_3LAYER_IDENTITY##*/}"
+  [[ ! -f "$_p" ]] || export MEMORY_3LAYER_IDENTITY="$_p"
+fi
 [[ -z "${MEMORY_3LAYER_SCOPE:-}" ]] || scope_init
 cmd=${1:-}; [[ $# -gt 0 ]] && shift
+case "$cmd" in
+  sync|context) lay_out ;;
+  ''|-h|--help|help|guard) ;;
+  *) [[ -s "$HOME_DIR/.me" ]] || lay_out ;;
+esac
 case "$cmd" in
   path)
     case "${1:-project}" in

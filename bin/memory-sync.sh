@@ -26,6 +26,8 @@ SELF_DIR=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 # git prints a path with non-ASCII bytes quoted and escaped unless told not to, and every
 # list of files here is read as plain paths.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=false
+# shellcheck source=bin/memory-lib.sh
+source "$SELF_DIR/memory-lib.sh"
 DATA="${MEMORY_3LAYER_HOME:?}"
 # The directory itself, not a link to it: find does not enter a link it is given, and every
 # change would stay here while sync reports success.
@@ -34,7 +36,9 @@ STATE="${MEMORY_3LAYER_STATE:?}"
 CONFIG_DIR="${MEMORY_3LAYER_CONFIG_DIR:?}"
 LOCAL_CONF="$CONFIG_DIR/storage.conf"
 ROUTING_CONF="$DATA/routing.conf"
-STORES="$STATE/stores"
+# Whose memory this is: on disk every file lies under its author's @<name>.
+ME="${MEMORY_3LAYER_ME:?}"
+STORES="$STATE/storages"
 SECRETS="${MEMORY_3LAYER_SECRETS:-${XDG_DATA_HOME:-$HOME/.local/share}/memory-3layer-secrets}"
 HOST=$(hostname -s 2>/dev/null || echo unknown)
 
@@ -159,8 +163,39 @@ route() {
   esac
 }
 
+# Routing, a storage's list of files and a conflict work with the path of a file without
+# its author, since all of them are about this user's own memory. at() says where it is
+# on disk, own_path() is the way back.
+
+at() {
+  # at <path without the author>: sets AT to the file on disk.
+  local k
+  case "$1" in
+    identity/*) AT="$DATA/identity/@$ME/${1#identity/}" ;;
+    projects/*) k=$(path_key "$1"); AT="$DATA/projects/$k/@$ME/${1#projects/"$k"/}" ;;
+    *) AT="$DATA/$1" ;;
+  esac
+}
+
+own_path() {
+  # own_path <path in the data dir>: sets OWN to it without the author, or to nothing for
+  # the memory of someone else and for a file that has no author.
+  local rest
+  OWN=""
+  case "$1" in
+    identity/@"$ME"/*) OWN="identity/${1#identity/@"$ME"/}" ;;
+    identity/*) ;;
+    projects/*/@*/*)
+      rest=${1#*/@}
+      [[ "${rest%%/*}" == "$ME" ]] && OWN="${1%%/@*}/${rest#*/}" ;;
+    projects/*) ;;
+    *) OWN=$1 ;;
+  esac
+  return 0
+}
+
 route_path() {
-  # route_path <path relative to the data dir>
+  # route_path <path without the author>
   local p=$1 name key layer
   case "$p" in
     identity/*) route - identity; return ;;
@@ -238,7 +273,7 @@ memory_keys() {
   # Keys of the projects that have memory on this machine.
   [[ -d "$DATA/projects" ]] || return 0
   find "$DATA/projects" -type f \( -name CORE.md -o -path '*/_tasks/*.md' \) ! -path '*/superseded/*' \
-    | sed -e "s#^$DATA/##" | while IFS= read -r p; do path_key "$p"; echo; done | grep -v '^_unassigned' | sort -u
+    | sed -e "s#^$DATA/projects/##" -e 's#/@.*##' | grep -v '^_unassigned' | sort -u
 }
 
 unrouted() {
@@ -249,8 +284,8 @@ unrouted() {
 }
 
 # --- memory hubs --------------------------------------------------------------
-# In a hub a member's files sit under @<login>. The data directory has no such level:
-# it holds one person's memory, so the two differ only by this mapping.
+# In a hub a member's files sit under @<login>, on disk under @<name>: the same person can
+# have another login in every hub.
 
 hub_local() {
   # hub_local <path in the data dir>: what a hub's layout does not name and so stays on
@@ -269,7 +304,7 @@ lose() {
   # lose <file> <path in the data dir> <whose version it is>: keeps the losing version of
   # a conflict next to the file. With a hub it stays on this machine.
   local l; l=$(loser_path "$2" "$3")
-  if [[ -n "$HUB_LOGIN" ]]; then put "$1" "$DATA/$l"; else put "$1" "$CLONE/$l"; fi
+  if [[ -n "$HUB_LOGIN" ]]; then at "$l"; put "$1" "$AT"; else put "$1" "$CLONE/$l"; fi
 }
 
 to_clone() {
@@ -422,19 +457,6 @@ loser_path() {
   printf '%s/superseded/conflict-%s/%s' "$dir" "$host" "${p##*/}"
 }
 
-is_journal() { [[ ( "$1" == */_tasks/*.md || "$1" == */CORE.log.*.md ) && "$1" != */superseded/* ]]; }
-
-merge_journals() {
-  # merge_journals <a> <b>: a journal is a set of records, so a conflict means joining
-  # them in order of id. "Newer wins" would lose the other machine's work.
-  awk 'function out() { if (rec != "") print id "\t" rec; rec = "" }
-    FNR == 1 { out(); id = "" }
-    /^## [0-9-]+T[0-9:]+Z-[0-9a-f]+ [a-z]+ s:[^ ]+( [a-z]+:[^ ]+)*$/ { out(); id = $2; rec = $0; next }
-    id != "" { rec = rec "\001" $0 }
-    END { out() }' "$1" "$2" \
-    | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -u | cut -f2- | tr '\001' '\n'
-}
-
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
 
 put() {
@@ -448,8 +470,8 @@ routed_files() {
   local addr=$1 p
   [[ -d "$DATA" ]] || return 0
   while IFS= read -r p; do
-    p=${p#"$DATA"/}
-    case "$p" in *.template.md|*.tmp|aliases.tsv|.*) continue ;; esac
+    own_path "${p#"$DATA"/}"; p=$OWN
+    case "$p" in ''|*.template.md|*.tmp|aliases.tsv|.*) continue ;; esac
     hub_local "$p" && continue
     [[ "$(route_path "$p")" == "$addr" ]] && printf '%s\n' "$p"
   done < <(find "$DATA" -type f | sort)
@@ -490,7 +512,7 @@ sealed_files() {
   # Encrypted copies in the data dir that this storage holds.
   local addr=$1 p
   while IFS= read -r p; do
-    p=${p#"$DATA"/}
+    own_path "${p#"$DATA"/}"; p=$OWN
     [[ "${p%/*}" == */_secrets && "$(route_path "$p")" == "$addr" ]] && printf '%s\n' "$p"
   done < <(find "$DATA/identity" "$DATA/projects" -type f -path '*/_secrets/*.gpg' 2>/dev/null | sort)
   return 0
@@ -522,11 +544,12 @@ secrets_out() {
   command -v gpg >/dev/null 2>&1 || return 0
   if [[ ! -f "$pw.ok" ]]; then
     t=$(sealed_files "$addr" | head -n1)
-    if [[ -n "$t" ]] && ! seal_gpg "$pw" --decrypt "$DATA/$t" >/dev/null; then SEAL_BAD=1; return 0; fi
+    at "$t"
+    if [[ -n "$t" ]] && ! seal_gpg "$pw" --decrypt "$AT" >/dev/null; then SEAL_BAD=1; return 0; fi
     : > "$pw.ok"
   fi
   while IFS= read -r p; do
-    t="$DATA/$p"; f=$(secret_of "$p")
+    at "$p"; t=$AT; f=$(secret_of "$p")
     if [[ -f "$t" ]]; then
       [[ "$f" -nt "$t" ]] || continue
     elif grep -qxF "$p" "$pw.have" 2>/dev/null && [[ ! "$f" -nt "$pw.have" ]]; then
@@ -555,7 +578,7 @@ secrets_in() {
   while IFS= read -r p; do
     [[ -n "$pw" ]] || { waiting=$((waiting + 1)); continue; }
     [[ $SEAL_BAD -eq 0 ]] || break
-    t="$DATA/$p"; f=$(secret_of "$p")
+    at "$p"; t=$AT; f=$(secret_of "$p")
     [[ -f "$f" && ! "$t" -nt "$f" ]] && continue
     if ( umask 077; mkdir -p "${f%/*}" && seal_gpg "$pw" --decrypt --output "$f.tmp" "$t" ); then
       mv -f "$f.tmp" "$f" && touch -r "$t" "$f"; : > "$pw.ok"
@@ -572,7 +595,7 @@ secrets_in() {
     return 0
   fi
   while IFS= read -r p; do
-    [[ -n "$p" && ! -f "$DATA/$p" ]] || continue
+    [[ -n "$p" ]] && at "$p" && [[ ! -f "$AT" ]] || continue
     f=$(secret_of "$p")
     [[ -f "$f" && ! "$f" -nt "$pw.have" ]] || continue
     rm -f "$f"; f=${p##*/}; say "$addr: secret ${f%.gpg} was deleted on another machine, removed here"
@@ -662,7 +685,7 @@ copy_out() {
     # A path that belongs to one machine stays out of a shared hub.
     [[ $HUB_SHARED -eq 1 && "$p" == projects/local/* ]] && continue
     [[ -n "${LARGE[$p]:-}" ]] && { SKIPPED[$p]=1; continue; }
-    f="$DATA/$p"; c="$CLONE/$(to_clone "$p")"
+    at "$p"; f=$AT; c="$CLONE/$(to_clone "$p")"
     [[ -f "$c" ]] && cmp -s "$f" "$c" && continue
     # What lies in _files is the user's own and can be of any size: it is held back before
     # it gets into a commit, not after the server has refused one.
@@ -705,17 +728,17 @@ drop_stale_journals() {
   # active again. It goes; remove_deleted then takes it out of the storage. A journal
   # with records after the close is new work and stays.
   # Record ids are unique, so any archived journal of the project will do.
-  local addr=$1 p k ids re='s/^## ([0-9-]+T[0-9:]+Z-[0-9a-f]+) [a-z]+ s:[^ ]+( [a-z]+:[^ ]+)*$/\1/p'
+  local addr=$1 p f k ids re='s/^## ([0-9-]+T[0-9:]+Z-[0-9a-f]+) [a-z]+ s:[^ ]+( [a-z]+:[^ ]+)*$/\1/p'
   local -a arch
   while IFS= read -r p; do
     [[ "$p" == projects/*/_tasks/*.md && "$p" != */_tasks/*/* ]] || continue
     k=${p%%/_tasks/*}
-    arch=("$DATA/$k"/_tasks/archive/*/*.md)
+    at "$p"; f=$AT; arch=("${f%/*}"/archive/*/*.md)
     [[ -e "${arch[0]}" ]] || continue
-    ids=$(sed -nE "$re" "$DATA/$p")
+    ids=$(sed -nE "$re" "$f")
     [[ -n "$ids" ]] || continue
     grep -vxqF -f <(sed -nE "$re" "${arch[@]}") <<< "$ids" && continue
-    rm -f "$DATA/$p"
+    rm -f "$f"
     p=${p##*/}; say "${k#projects/}: task ${p%.md} is closed, dropped a stale copy of its journal"
   done < <(routed_files "$addr")
   return 0
@@ -728,20 +751,20 @@ remove_deleted() {
   # the route arrived later), and their absence is not a deletion.
   # Many deletions at once look like an accident, not a decision: they are not
   # applied, and copy_in brings the files back, unless the user asked with --allow-deletes.
-  local addr=$1 p c rest k counted=0
+  local addr=$1 p c rest counted=0
   local -a gone=()
   [[ -f "$CLONE.seen" ]] || return 0
   while IFS= read -r p; do
     [[ -n "$p" ]] || continue
-    [[ -e "$DATA/$p" ]] && continue
+    at "$p"; [[ -e "$AT" ]] && continue
     c=$(to_clone "$p")
     [[ -e "$CLONE/$c" ]] || continue
     [[ "$(route_path "$p")" == "$addr" ]] || continue
     gone+=("$c")
     # A closed task moved into the archive is not a loss.
     if [[ "$p" == projects/*/_tasks/* && "$p" != */_tasks/archive/* ]]; then
-      k=${p%%/_tasks/*}; rest=${p#*/_tasks/}
-      compgen -G "$DATA/$k/_tasks/archive/*/$rest" >/dev/null && continue
+      rest=${p#*/_tasks/}
+      compgen -G "${AT%"$rest"}archive/*/$rest" >/dev/null && continue
     fi
     counted=$((counted+1))
   done < "$CLONE.seen"
@@ -755,6 +778,8 @@ remove_deleted() {
 
 write_seen() {
   # What this storage has in the data dir now: the only files a later sync may delete.
+  # The name stays with the directories that carry it, whatever the settings say later.
+  [[ ! -d "$DATA" || -s "$DATA/.me" ]] || printf '%s\n' "$ME" > "$DATA/.me"
   routed_files "$1" > "$CLONE.seen.tmp" && mv -f "$CLONE.seen.tmp" "$CLONE.seen"
 }
 
@@ -803,7 +828,8 @@ load_large() {
   [[ -s "$CLONE.large" ]] || { rm -f "$CLONE.large"; return 0; }
   while IFS= read -r c; do
     p=$(from_clone "$c")
-    [[ -n "$p" && -f "$DATA/$p" && $FILE_BYTES -gt 0 && $(wc -c < "$DATA/$p") -gt $FILE_BYTES ]] || continue
+    at "$p"
+    [[ -n "$p" && -f "$AT" && $FILE_BYTES -gt 0 && $(wc -c < "$AT") -gt $FILE_BYTES ]] || continue
     LARGE[$p]=1; keep+="$c"$'\n'
   done < <(sort -u "$CLONE.large")
   printf '%s' "$keep" > "$CLONE.large"
@@ -883,17 +909,18 @@ keep_local_write() {
   # keep_local_write <path> <its path in the clone> <commit before the merge>. Sessions keep
   # writing while a sync runs. Succeeds if the data dir has a write made after copy_out and
   # it has been kept; it reaches the storage at the next sync.
-  local p=$1 c=$2 pre=$3 before after here merged
+  local p=$1 c=$2 pre=$3 f before after here merged
   before=$(git -C "$CLONE" rev-parse -q --verify "$pre:$c" 2>/dev/null || true)
   after=$(git -C "$CLONE" rev-parse -q --verify "HEAD:$c" 2>/dev/null || true)
   [[ "$before" == "$after" ]] && return 0
-  here=$(git -C "$CLONE" hash-object --no-filters "$DATA/$p")
+  at "$p"; f=$AT
+  here=$(git -C "$CLONE" hash-object --no-filters "$f")
   [[ "$here" == "$before" ]] && return 1
   if is_journal "$p"; then
-    merged="$DATA/$p.$$.tmp"
-    merge_journals "$DATA/$p" "$CLONE/$c" > "$merged" && mv -f "$merged" "$DATA/$p"
+    merged="$f.$$.tmp"
+    merge_journals "$f" "$CLONE/$c" > "$merged" && mv -f "$merged" "$f"
   else
-    put "$CLONE/$c" "$DATA/$(loser_path "$p" remote)"
+    at "$(loser_path "$p" remote)"; put "$CLONE/$c" "$AT"
   fi
   return 0
 }
@@ -901,7 +928,7 @@ keep_local_write() {
 copy_in() {
   # Clone -> data dir, for files routed here. A file held back for a secret keeps its
   # local version, otherwise the older remote copy would overwrite it.
-  local addr=$1 pre=$2 p c old new
+  local addr=$1 pre=$2 p c f old new
   while IFS= read -r c; do
     case "$c" in .gitattributes) continue ;; esac
     p=$(from_clone "$c")
@@ -916,11 +943,12 @@ copy_in() {
     fi
     [[ -n "${SKIPPED[$p]:-}" ]] && continue
     [[ "$(route_path "$p")" == "$addr" ]] || continue
-    cmp -s "$CLONE/$c" "$DATA/$p" 2>/dev/null && continue
-    if [[ -n "$pre" && -f "$DATA/$p" ]]; then
+    at "$p"; f=$AT
+    cmp -s "$CLONE/$c" "$f" 2>/dev/null && continue
+    if [[ -n "$pre" && -f "$f" ]]; then
       keep_local_write "$p" "$c" "$pre" && continue
     fi
-    put "$CLONE/$c" "$DATA/$p"
+    put "$CLONE/$c" "$f"
   done < <(git -C "$CLONE" ls-files)
   if [[ -n "$pre" ]]; then
     while IFS= read -r p; do
@@ -928,7 +956,7 @@ copy_in() {
       [[ -n "$p" && -z "${SKIPPED[$p]:-}" ]] || continue
       # A client before 8.0.4 takes SESSION archives out of a hub on every sync.
       [[ -n "$HUB_LOGIN" && "$p" == projects/*/SESSION.*.md ]] && continue
-      [[ "$(route_path "$p")" == "$addr" ]] && rm -f "$DATA/$p"
+      [[ "$(route_path "$p")" == "$addr" ]] && at "$p" && rm -f "$AT"
     done < <(git -C "$CLONE" diff --name-only --diff-filter=D "$pre" HEAD)
   fi
   return 0
@@ -942,7 +970,7 @@ first_arrivals() {
   remote_ref || return 0
   while IFS= read -r c; do
     p=$(from_clone "$c")
-    [[ -n "$p" && ! -e "$DATA/$p" ]] && FIRST_ARRIVED+="A"$'\t'"$c"$'\n'
+    [[ -n "$p" ]] && at "$p" && [[ ! -e "$AT" ]] && FIRST_ARRIVED+="A"$'\t'"$c"$'\n'
   done < <(git -C "$CLONE" ls-tree -r --name-only "origin/$BRANCH")
   return 0
 }
@@ -1382,7 +1410,7 @@ cmd_notes() {
   load_conf 2>/dev/null
   [[ -n "$(all_stores)" ]] || return 0
   if unrouted "$key"; then
-    compgen -G "$DATA/projects/$key/*" >/dev/null && printf 'unrouted\n'
+    compgen -G "$DATA/projects/$key/@$ME/*" >/dev/null && printf 'unrouted\n'
     return 0
   fi
   return 0

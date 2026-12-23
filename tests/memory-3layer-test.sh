@@ -4,7 +4,7 @@ set -u
 BIN="$(cd "$(dirname "$0")/.." && pwd)/bin/memory-3layer"
 T=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"; mkdir -p "$HOME"
-unset MEMORY_3LAYER_HOME MEMORY_3LAYER_SECRETS MEMORY_3LAYER_CONFIG XDG_DATA_HOME XDG_CONFIG_HOME
+unset MEMORY_3LAYER_HOME MEMORY_3LAYER_SECRETS MEMORY_3LAYER_CONFIG XDG_DATA_HOME XDG_CONFIG_HOME; export USER=tester
 fail=0; n=0
 ok() { n=$((n+1)); if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3], got [$2]"; fail=1; fi; }
 m() { bash "$BIN" "$@"; }
@@ -39,7 +39,7 @@ git init -q "$HOME/p/noremote"
 ok "no remote: path under home" "$(m key "$HOME/p/noremote")" local/p/noremote
 ln -s "$HOME" "$T/linked-home"
 ok "no remote: home through a symlink" "$(HOME="$T/linked-home" bash "$BIN" key "$T/linked-home/p/noremote")" local/p/noremote
-ok "project path" "$(MEMORY_3LAYER_HOME=/d m path project "$R")" /d/projects/github.com/o/r
+ok "project path" "$(MEMORY_3LAYER_HOME=/d m path project "$R")" /d/projects/github.com/o/r/@tester
 
 # --- pinned key, with fallback ---
 PB="$T/pinhome"; export MEMORY_3LAYER_HOME="$PB"
@@ -50,7 +50,7 @@ ok "pin works from a subdir" "$(m key "$R/a/b")" my/pinned
 ok "MEMORY_3LAYER_KEY wins anywhere" "$(MEMORY_3LAYER_KEY=x/set m key "$T")" x/set
 MEMORY_3LAYER_KEY=../x m key "$T" >/dev/null 2>&1; ok "MEMORY_3LAYER_KEY must be a valid key" $? 2
 ok "pin reaches a worktree" "$(m key "$T/wt")" my/pinned
-ok "pin carries the memory" "$(cat "$PB/projects/my/pinned/CORE.md")" state
+ok "pin carries the memory" "$(cat "$PB/projects/my/pinned/@tester/CORE.md")" state
 ok "marker stays out of git" "$(git -C "$R" status --porcelain | grep -c memory-3layer-key)" 0
 for bad in '../evil' '/abs' 'a//b' ''; do
   printf '%s\n' "$bad" > "$R/.memory-3layer-key"
@@ -73,9 +73,9 @@ RK="$T/rekeyhome"; export MEMORY_3LAYER_HOME="$RK"
 mkdir -p "$RK/projects/github.com/o/old/imported/x"; printf 's\n' > "$RK/projects/github.com/o/old/CORE.md"; printf 'i\n' > "$RK/projects/github.com/o/old/imported/x/n.md"
 mkdir -p "$RK/projects/github.com/o/r"; printf 'other\n' > "$RK/projects/github.com/o/r/CORE.md"
 m rekey github.com/o/old github.com/o/r >/dev/null
-ok "rekey keeps the target's file" "$(cat "$RK/projects/github.com/o/r/CORE.md")" other
-ok "rekey keeps a conflicting file" "$(cat "$RK/projects/github.com/o/r/superseded/github.com_o_old/CORE.md")" s
-ok "rekey moves the rest" "$(cat "$RK/projects/github.com/o/r/imported/x/n.md")" i
+ok "rekey keeps the target's file" "$(cat "$RK/projects/github.com/o/r/@tester/CORE.md")" other
+ok "rekey keeps a conflicting file" "$(cat "$RK/projects/github.com/o/r/@tester/superseded/github.com_o_old/CORE.md")" s
+ok "rekey moves the rest" "$(cat "$RK/projects/github.com/o/r/@tester/imported/x/n.md")" i
 ok "rekey removes the old dir" "$(test -e "$RK/projects/github.com/o/old"; echo $?)" 1
 key_for git@github.com:o/old.git >/dev/null
 ok "old remote redirects to the new key" "$(m key "$R")" github.com/o/r
@@ -88,7 +88,7 @@ unset MEMORY_3LAYER_HOME
 
 # --- context ---
 export MEMORY_3LAYER_HOME="$T/data"
-P="$T/data/projects/github.com/o/r"; mkdir -p "$P"
+P="$T/data/projects/github.com/o/r/@tester"; mkdir -p "$P"
 ctx() { (cd "$R" && m context </dev/null); }
 ok "new project: on tasks from the start" "$(has "$(ctx)" "Active tasks")" y
 ok "new project: told where CORE.md goes" "$(has "$(ctx)" "$P/CORE.md does not exist yet")" y
@@ -115,7 +115,7 @@ B="$C/projects/$(slug "$HOME/p/noremote")"; mkdir -p "$B/memory"
 printf -- '- [SESSION](SESSION.md)\n' > "$B/memory/MEMORY.md"
 printf 'by walk\n' > "$B/memory/found.md"
 G="$C/projects/-gone-project"; mkdir -p "$G/memory"; printf 'orphan\n' > "$G/memory/lost.md"
-D="$T/data/projects/github.com/o/r/imported/claude-code"
+D="$T/data/projects/github.com/o/r/@tester/imported/claude-code"
 before=$(cd "$C" && find . -type f -exec md5sum {} + | sort | md5sum)
 plan=$(m import claude-code)
 ok "plan copies nothing" "$(test -e "$D"; echo $?)" 1
@@ -128,9 +128,9 @@ ok "index with content copied" "$(cat "$D/MEMORY.md")" "real notes"
 ok "secret not copied" "$(test -e "$D/leaky.md"; echo $?)" 1
 ok "older-version SESSION not copied" "$(test -e "$D/SESSION.md"; echo $?)" 1
 ok "older-version project.md not copied" "$(test -e "$D/project.md"; echo $?)" 1
-N="$T/data/projects/local/p/noremote/imported/claude-code"
+N="$T/data/projects/local/p/noremote/@tester/imported/claude-code"
 ok "project found by walking the disk" "$(cat "$N/found.md")" "by walk"
-ok "unknown project kept aside" "$(cat "$T/data/projects/_unassigned/-gone-project/imported/claude-code/lost.md")" orphan
+ok "unknown project kept aside" "$(cat "$T/data/projects/_unassigned/-gone-project/@tester/imported/claude-code/lost.md")" orphan
 ok "pointer-only index skipped" "$(test -e "$N/MEMORY.md"; echo $?)" 1
 ok "source untouched" "$(cd "$C" && find . -type f -exec md5sum {} + | sort | md5sum)" "$before"
 case "$(m import claude-code --apply)" in *"0 new, 0 updated, 4 already"*) r=y ;; *) r=n ;; esac; ok "second run changes nothing" $r y
@@ -147,25 +147,25 @@ rm "$R/.claude/settings.local.json"
 Y="$T/custom-account"; mkdir -p "$Y"; printf 'shared\n' > "$Y/shared_note.md"
 printf '{"autoMemoryDirectory":"%s"}' "$Y" > "$C/settings.json"
 m import claude-code --apply >/dev/null
-ok "account-level directory kept aside" "$(cat "$T/data/projects/_unassigned/autoMemoryDirectory/imported/claude-code/shared_note.md")" shared
+ok "account-level directory kept aside" "$(cat "$T/data/projects/_unassigned/autoMemoryDirectory/@tester/imported/claude-code/shared_note.md")" shared
 rm "$C/settings.json"
 printf '{"autoMemoryDirectory":"~/tilde-dir"}' > "$C/settings.json"; mkdir -p "$HOME/tilde-dir"; printf 't\n' > "$HOME/tilde-dir/t.md"
 m import claude-code --apply >/dev/null
-ok "tilde is expanded" "$(cat "$T/data/projects/_unassigned/autoMemoryDirectory/imported/claude-code/t.md")" t
+ok "tilde is expanded" "$(cat "$T/data/projects/_unassigned/autoMemoryDirectory/@tester/imported/claude-code/t.md")" t
 rm "$C/settings.json"
 m import nope >/dev/null 2>&1; ok "unknown harness fails" $? 2
 m import ../x >/dev/null 2>&1; ok "bad harness name fails" $? 2
 
 # --- assign: a folder of an unknown project goes to a key ---
 M2="$T/m2"; export MEMORY_3LAYER_HOME="$M2"
-U="$M2/projects/_unassigned/-gone-project"; mkdir -p "$U"; printf 'gone note\n' > "$U/CORE.md"
-mkdir -p "$M2/projects/h/o/gone"; printf 'other\n' > "$M2/projects/h/o/gone/CORE.md"; printf 'gone note\n' > "$M2/projects/h/o/gone/same.md"; cp "$M2/projects/h/o/gone/same.md" "$U/same.md"; printf 'solo\n' > "$U/solo.md"
+U="$M2/projects/_unassigned/-gone-project/@tester"; mkdir -p "$U"; printf 'gone note\n' > "$U/CORE.md"
+mkdir -p "$M2/projects/h/o/gone/@tester"; printf 'other\n' > "$M2/projects/h/o/gone/@tester/CORE.md"; printf 'gone note\n' > "$M2/projects/h/o/gone/@tester/same.md"; cp "$M2/projects/h/o/gone/@tester/same.md" "$U/same.md"; printf 'solo\n' > "$U/solo.md"
 m assign -- bad h/o/gone >/dev/null 2>&1; ok "assign checks arguments" $? 2
 m assign -gone-project ../evil >/dev/null 2>&1; ok "assign refuses an unsafe key" $? 2
 m assign -gone-project h/o/gone >/dev/null
-ok "assign moves a new file" "$(cat "$M2/projects/h/o/gone/solo.md")" solo
-ok "assign keeps a different file" "$(cat "$M2/projects/h/o/gone/superseded/-gone-project/CORE.md")" "gone note"
-ok "assign keeps the target's own file" "$(cat "$M2/projects/h/o/gone/CORE.md")" other
+ok "assign moves a new file" "$(cat "$M2/projects/h/o/gone/@tester/solo.md")" solo
+ok "assign keeps a different file" "$(cat "$M2/projects/h/o/gone/@tester/superseded/-gone-project/CORE.md")" "gone note"
+ok "assign keeps the target's own file" "$(cat "$M2/projects/h/o/gone/@tester/CORE.md")" other
 ok "assign removes the old folder" "$(test -e "$U"; echo $?)" 1
 export MEMORY_3LAYER_HOME="$T/data"
 unset CLAUDE_HOME
@@ -229,7 +229,7 @@ ok "search --misses lists it" "$(has "$(m search --misses)" "nosuchwordanywhere"
 rm "$P/notes-plain.md"
 
 # --- another profile for one session ---
-mkdir -p "$T/data/identity"; echo "owner Quuxprivate" > "$T/data/identity/IDENTITY.md"; echo "team Blorpshared" > "$T/team.md"
+mkdir -p "$T/data/identity/@tester"; echo "owner Quuxprivate" > "$T/data/identity/@tester/IDENTITY.md"; echo "team Blorpshared" > "$T/team.md"
 touch "$P/CORE.md"
 out=$(ctx); ok "no variable: the owner's profile" "$(has "$out" Quuxprivate)" y
 out=$(MEMORY_3LAYER_IDENTITY="$T/team.md" ctx)
@@ -241,23 +241,23 @@ out=$(cd "$R" && MEMORY_3LAYER_IDENTITY=off PATH=/usr/bin:/bin m search quuxpriv
 rm "$P/CORE.md"
 
 # --- a session limited to some projects ---
-mkdir -p "$T/data/projects/team/a" "$T/data/projects/own/b"
-echo "Wombatword team" > "$T/data/projects/team/a/CORE.md"; echo "Wombatword own" > "$T/data/projects/own/b/CORE.md"; echo "Wombatword here" > "$P/CORE.md"
+mkdir -p "$T/data/projects/team/a/@tester" "$T/data/projects/own/b/@tester"
+echo "Wombatword team" > "$T/data/projects/team/a/@tester/CORE.md"; echo "Wombatword own" > "$T/data/projects/own/b/@tester/CORE.md"; echo "Wombatword here" > "$P/CORE.md"
 sc() { (cd "$R" && MEMORY_3LAYER_SCOPE=team/ PATH=/usr/bin:/bin m "$@" 2>/dev/null); }
 out=$(sc search wombatword)
-ok "scope: search keeps to the prefix and this project" "$(has "$out" team/a/CORE.md)$(has "$out" o/r/CORE.md)$(has "$out" own/b)$(has "$out" IDENTITY)" yynn
+ok "scope: search keeps to the prefix and this project" "$(has "$out" team/a/@tester/CORE.md)$(has "$out" o/r/@tester/CORE.md)$(has "$out" own/b)$(has "$out" IDENTITY)" yynn
 ok "scope: projects lists what is in it" "$(sc projects | tr '\n' ' ')" "github.com/o/r team/a "
 (cd "$R" && MEMORY_3LAYER_SCOPE=team/ MEMORY_3LAYER_KEY=own/b m state >/dev/null 2>&1); ok "scope: another project cannot be named" $? 2
 (cd "$R" && MEMORY_3LAYER_SCOPE=team/ MEMORY_3LAYER_KEY=team/a m path project >/dev/null 2>&1); ok "scope: a project in it can" $? 0
-mkdir -p "$T/data/projects/team/a-2"; echo "Wombatword other" > "$T/data/projects/team/a-2/CORE.md"
+mkdir -p "$T/data/projects/team/a-2/@tester"; echo "Wombatword other" > "$T/data/projects/team/a-2/@tester/CORE.md"
 out=$(cd "$R" && MEMORY_3LAYER_SCOPE=team/a PATH=/usr/bin:/bin m search wombatword 2>/dev/null)
-ok "scope: one project is that project only" "$(has "$out" team/a/CORE.md)$(has "$out" team/a-2)" yn
+ok "scope: one project is that project only" "$(has "$out" team/a/@tester/CORE.md)$(has "$out" team/a-2)" yn
 rm -r "$P/CORE.md" "$T/data/projects/team" "$T/data/projects/own"
 
 # --- installer ---
 H3="$T/h3"; mkdir -p "$H3"
 env -u MEMORY_3LAYER_HOME HOME="$H3" bash "$REPO/install.sh" >/dev/null 2>&1; ok "fresh install works" $? 0
-ok "identity in the data dir" "$(test -f "$H3/.local/share/memory-3layer/identity/IDENTITY.md"; echo $?)" 0
+ok "identity in the data dir" "$(test -f "$H3/.local/share/memory-3layer/identity/@tester/IDENTITY.md"; echo $?)" 0
 ok "config in its own dir" "$(test -f "$H3/.config/memory-3layer/config"; echo $?)" 0
 ok "command linked" "$(env -u MEMORY_3LAYER_HOME HOME="$H3" "$H3/.local/bin/memory-3layer" path home)" "$H3/.local/share/memory-3layer"
 ok "importer installed" "$(test -x "$H3/.claude/harness/claude-code/import-memory"; echo $?)" 0

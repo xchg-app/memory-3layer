@@ -6,6 +6,7 @@ BIN="$REPO/bin/memory-3layer"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"; mkdir -p "$HOME"
 unset MEMORY_3LAYER_HOME MEMORY_3LAYER_SECRETS MEMORY_3LAYER_CONFIG XDG_DATA_HOME XDG_CONFIG_HOME XDG_STATE_HOME CLAUDE_HOME
+export USER=tester
 export CLAUDE_CODE_SESSION_ID=sess-one
 fail=0; n=0
 ok() { n=$((n+1)); if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3], got [$2]"; fail=1; fi; }
@@ -13,7 +14,7 @@ has() { n=$((n+1)); case "$2" in *"$3"*) echo "ok   $1" ;; *) echo "FAIL $1: no 
 hasnt() { n=$((n+1)); case "$2" in *"$3"*) echo "FAIL $1: found [$3] in [$2]"; fail=1 ;; *) echo "ok   $1" ;; esac; }
 R="$T/r"; git init -q "$R"; git -C "$R" remote add origin git@github.com:o/r.git; cd "$R"
 m() { bash "$BIN" "$@"; }
-P="$HOME/.local/share/memory-3layer/projects/github.com/o/r"
+P="$HOME/.local/share/memory-3layer/projects/github.com/o/r/@tester"
 J="$P/_tasks"
 FAKE="ghp""_$(printf 'a1B2%.0s' {1..9})a1"
 L="$HOME/.local/state/memory-3layer/hooks.log"; last() { tail -n1 "$L" | tr '\t' ' '; }

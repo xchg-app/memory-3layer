@@ -9,6 +9,7 @@ T=$(cd "$(mktemp -d)" && pwd -P)
 cleanup() { local i; [[ -n "${HTTP_PID:-}" ]] && kill "$HTTP_PID" 2>/dev/null; for i in $(seq 1 50); do [[ -z "$(find "$T" -name '*.lock' 2>/dev/null)" ]] && break; sleep 0.2; done; sleep 0.3; rm -rf "$T"; }
 trap cleanup EXIT
 unset MEMORY_3LAYER_HOME MEMORY_3LAYER_SECRETS MEMORY_3LAYER_CONFIG XDG_DATA_HOME XDG_CONFIG_HOME XDG_STATE_HOME CLAUDE_HOME
+export USER=tester
 fail=0; n=0
 ok() { n=$((n+1)); if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3], got [$2]"; fail=1; fi; }
 
@@ -17,11 +18,23 @@ on() { local m=$1; shift; HOME="$T/$m" bash "$BIN" "$@"; }
 data() { printf '%s/%s/.local/share/memory-3layer' "$T" "$1"; }
 conf() { printf '%s/%s/.config/memory-3layer/storage.conf' "$T" "$1"; }
 bare() { git init -q --bare -b main "$T/$1.git"; printf '%s/%s.git' "$T" "$1"; }
-mk() { # mk <machine> <path> <content>
-  mkdir -p "$(dirname "$(data "$1")/$2")"; printf '%s\n' "$3" > "$(data "$1")/$2"
+at() { # at <machine> <path without the author>: the file on disk, under the machine's own @<name>
+  local d me k rest; d=$(data "$1"); me=$(cat "$d/.me" 2>/dev/null)
+  [[ -n "$me" ]] || { printf '%s/%s' "$d" "$2"; return; }  # not laid out yet: as version 9 wrote
+  case "$2" in
+    identity/*) printf '%s/identity/@%s/%s' "$d" "$me" "${2#identity/}" ;;
+    projects/*/*/*)
+      k=${2%%/_tasks*}; k=${k%%/_files*}; k=${k%%/_secrets*}; k=${k%%/imported*}; k=${k%%/superseded*}
+      [[ "$k" != "$2" || "$k" != projects/*/*/*/* ]] || k=${k%/*}
+      rest=${2#"$k"}; printf '%s/%s/@%s%s' "$d" "$k" "$me" "$rest" ;;
+    *) printf '%s/%s' "$d" "$2" ;;
+  esac
 }
-rd() { cat "$(data "$1")/$2" 2>/dev/null; }
-exists() { test -e "$(data "$1")/$2"; echo $?; }
+mk() { # mk <machine> <path> <content>
+  local f; f=$(at "$1" "$2"); mkdir -p "$(dirname "$f")"; printf '%s\n' "$3" > "$f"
+}
+rd() { cat "$(at "$1" "$2")" 2>/dev/null; }
+exists() { test -e "$(at "$1" "$2")"; echo $?; }
 session() { printf -- '---\nlast_updated: %s\n---\n%s\n' "$1" "$2"; }
 K=projects/github.com/o/r
 
@@ -61,37 +74,37 @@ ok "a linked memory directory: changes still travel" "$(rd b "$K/linked.md")" "v
 rm "$(data a)"; mv "$T/a/real" "$(data a)"
 mk a "$K/project.md" "facts 2"; on a sync --quiet; on b sync --quiet
 ok "change travels" "$(rd b "$K/project.md")" "facts 2"
-rm "$(data a)/$K/SESSION.archive.2026-01.md"; on a sync --quiet; on b sync --quiet
+rm "$(at a "$K/SESSION.archive.2026-01.md")"; on a sync --quiet; on b sync --quiet
 ok "deletion travels" "$(exists b "$K/SESSION.archive.2026-01.md")" 1
 ok "deletion leaves other files" "$(rd b "$K/project.md")" "facts 2"
 
 # Incident 09.11: the base held files this machine never laid out (another client wrote
 # it, or the route came later). Their absence is not a deletion.
-SB=$(ls -d "$T/b/.local/state/memory-3layer/stores/"*.seen | head -1)
-rm "$SB"; rm -rf "$(data b)/$K"; on b sync --quiet
+SB=$(ls -d "$T/b/.local/state/memory-3layer/storages/"*.seen | head -1)
+rm "$SB"; rm -rf "$(at b "$K")"; on b sync --quiet
 ok "unseen file: not deleted from the storage" "$(git -C "$S" show main:$K/project.md)" "facts 2"
 ok "unseen file: laid out instead" "$(rd b "$K/project.md")" "facts 2"
 
 # Many deletions at once are held back until asked for.
 for i in $(seq 1 12); do mk a "$K/bulk/$i.md" "$i"; done; on a sync --quiet; on b sync --quiet
-rm -rf "$(data b)/$K/bulk"; on b sync --quiet 2>/dev/null
+rm -rf "$(dirname "$(at b "$K/bulk/7.md")")"; on b sync --quiet 2>/dev/null
 ok "mass deletion: storage keeps the files" "$(git -C "$S" show main:$K/bulk/7.md)" 7
 ok "mass deletion: files restored here" "$(rd b "$K/bulk/7.md")" 7
-rm -rf "$(data b)/$K/bulk"; on b sync --quiet --allow-deletes
+rm -rf "$(dirname "$(at b "$K/bulk/7.md")")"; on b sync --quiet --allow-deletes
 ok "mass deletion: applied when asked" "$(git -C "$S" cat-file -e main:$K/bulk/7.md 2>/dev/null; echo $?)" 128
 
 # --- merge and conflict ---
-printf 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n' > "$(data a)/$K/notes.md"; on a sync --quiet; on b sync --quiet
-sed -i.bak 's/one/ONE/' "$(data a)/$K/notes.md"; rm "$(data a)/$K/notes.md.bak"; sed -i.bak 's/seven/SEVEN/' "$(data b)/$K/notes.md"; rm "$(data b)/$K/notes.md.bak"
+printf 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n' > "$(at a "$K/notes.md")"; on a sync --quiet; on b sync --quiet
+sed -i.bak 's/one/ONE/' "$(at a "$K/notes.md")"; rm "$(at a "$K/notes.md.bak")"; sed -i.bak 's/seven/SEVEN/' "$(at b "$K/notes.md")"; rm "$(at b "$K/notes.md.bak")"
 on a sync --quiet; on b sync --quiet; on a sync --quiet
-ok "git merges different parts" "$(sed -n '1p;7p' "$(data a)/$K/notes.md" | tr '\n' ' ')" "ONE SEVEN "
-ok "merge reaches both" "$(md5sum < "$(data a)/$K/notes.md")" "$(md5sum < "$(data b)/$K/notes.md")"
-session 2026-03-01T00:00:00Z 'newer from a' > "$(data a)/$K/CORE.md"
-session 2026-02-01T00:00:00Z 'older from b' > "$(data b)/$K/CORE.md"
+ok "git merges different parts" "$(sed -n '1p;7p' "$(at a "$K/notes.md")" | tr '\n' ' ')" "ONE SEVEN "
+ok "merge reaches both" "$(md5sum < "$(at a "$K/notes.md")")" "$(md5sum < "$(at b "$K/notes.md")")"
+session 2026-03-01T00:00:00Z 'newer from a' > "$(at a "$K/CORE.md")"
+session 2026-02-01T00:00:00Z 'older from b' > "$(at b "$K/CORE.md")"
 on a sync --quiet; on b sync --quiet; on a sync --quiet
 ok "conflict: newer keeps the name" "$(rd b "$K/CORE.md" | tail -1)" "newer from a"
 ok "conflict: same on the other machine" "$(rd a "$K/CORE.md" | tail -1)" "newer from a"
-L=$(find "$(data a)/$K/superseded" -name CORE.md)
+L=$(find "$(at a "$K/superseded")" -name CORE.md)
 ok "conflict: older version kept" "$(tail -1 "$L")" "older from b"
 case "$L" in */superseded/conflict-*/CORE.md) r=y ;; *) r="$L" ;; esac; ok "conflict: kept under superseded" "$r" y
 case "$(cd "$T" && mkdir -p r && git -C r init -q 2>/dev/null; git -C r remote add origin git@github.com:o/r.git 2>/dev/null; cd r && HOME="$T/a" bash "$BIN" context </dev/null)" in
@@ -101,10 +114,10 @@ case "$(cd "$T" && mkdir -p r && git -C r init -q 2>/dev/null; git -C r remote a
 S2=$(bare first)
 mk c "$K/x.md" "from c"
 HOME="$T/c" bash "$BIN" sync init "$S2" >/dev/null; on c sync --quiet
-mkdir -p "$T/d"; mk d "$K/x.md" "from d"; touch -t 202001010000 "$(data d)/$K/x.md"
+mkdir -p "$T/d"; mk d "$K/x.md" "from d"; touch -t 202001010000 "$(at d "$K/x.md")"
 on d sync init "$S2" >/dev/null; on d sync --quiet
 ok "first sync: newer stays" "$(rd d "$K/x.md")" "from c"
-ok "first sync: other version kept" "$(cat "$(find "$(data d)/$K/superseded" -name x.md)")" "from d"
+ok "first sync: other version kept" "$(cat "$(find "$(at d "$K/superseded")" -name x.md)")" "from d"
 
 # --- routing ---
 mkdir -p "$T/e" "$T/f"
@@ -237,8 +250,8 @@ for m in ca cb; do git config --file "$T/$m/.gitconfig" core.autocrlf true; done
 mk ca "$K/project.md" "line one"; on ca sync init "$CR" >/dev/null
 out=$(on ca sync 2>&1); case "$out" in *CRLF*) r=warn ;; *) r=clean ;; esac; ok "autocrlf: no warning" "$r" clean
 on cb sync init "$CR" >/dev/null; on cb sync --quiet; on cb sync --quiet; on ca sync --quiet
-ok "autocrlf: new machine keeps LF" "$(grep -c $'\\r' "$(data cb)/$K/project.md")" 0
-ok "autocrlf: origin machine keeps LF" "$(grep -c $'\\r' "$(data ca)/$K/project.md")" 0
+ok "autocrlf: new machine keeps LF" "$(grep -c $'\\r' "$(at cb "$K/project.md")")" 0
+ok "autocrlf: origin machine keeps LF" "$(grep -c $'\\r' "$(at ca "$K/project.md")")" 0
 ok "autocrlf: storage keeps LF" "$(git -C "$CR" show main:$K/project.md | grep -c $'\\r')" 0
 
 # --- access: ssh, through a stub that logs what it is given ---
@@ -337,7 +350,7 @@ out2=$(on ha sync check); case "$out2" in *"read: ok"*"write: ok"*) r=y ;; *) r=
 case "$out$out2" in *"$TOK"*) r=leak ;; *) r=clean ;; esac; ok "secret not in output" $r clean
 case "$(cat "$T/argv.log")" in *"$TOK"*) r=leak ;; *) r=clean ;; esac; ok "secret not in git arguments" $r clean
 ok "secret not in clone or state" "$(grep -rl -- "$TOK" "$T/ha/.local/state" "$T/ha/.config" "$(data ha)" 2>/dev/null | wc -l | tr -d ' ')" 0
-case "$(git -C "$(ls -d "$T/ha/.local/state/memory-3layer/stores/"*/ | head -1)" remote get-url origin)" in "$HA") r=y ;; *) r=n ;; esac; ok "clone url stays clean" $r y
+case "$(git -C "$(ls -d "$T/ha/.local/state/memory-3layer/storages/"*/ | head -1)" remote get-url origin)" in "$HA") r=y ;; *) r=n ;; esac; ok "clone url stays clean" $r y
 
 # a storage's own README isn't memory, so it isn't "routed elsewhere"
 mkdir -p "$T/ra" "$T/rb"; RS=$(bare readme); git clone -q "$RS" "$T/rc" 2>/dev/null; echo hi > "$T/rc/README.md"; git -C "$T/rc" add -A 2>/dev/null; git -C "$T/rc" -c user.name=t -c user.email=t@t commit -qm i; git -C "$T/rc" push -q origin HEAD:main
@@ -351,7 +364,7 @@ mk o "$K/project.md" p1; on o sync init "$Q" >/dev/null; on o sync --quiet
 mk o "$K/project.md" p2; on o sync --pull --quiet
 ok "pull mode doesn't push" "$(git -C "$Q" show main:$K/project.md)" p1
 on o sync --quiet; ok "next sync pushes" "$(git -C "$Q" show main:$K/project.md)" p2
-L2=$(ls -d "$T/o/.local/state/memory-3layer/stores/"*/ | head -1); mkdir "${L2%/}.lock"
+L2=$(ls -d "$T/o/.local/state/memory-3layer/storages/"*/ | head -1); mkdir "${L2%/}.lock"
 case "$(MEMORY_3LAYER_LOCK_WAIT=1 on o sync 2>&1)" in *"still running, not synced"*) r=y ;; *) r=n ;; esac; ok "a second sync by hand says it did nothing" $r y
 MEMORY_3LAYER_LOCK_WAIT=1 on o sync >/dev/null 2>&1; ok "a second sync by hand fails" $? 1
 on o sync --quiet; ok "a second sync from a hook steps aside" $? 0
@@ -391,29 +404,29 @@ ok "routing: no stray project key" "$(git -C "$J" ls-files | grep -c '_tasks')" 
 # a repo called tasks keeps its own key
 for m in ja jb; do printf 'default = %s\n' "$JS" > "$(conf $m)"; done
 mk ja "projects/github.com/j/tasks/project.md" "facts"
-rm -f "$(data ja)/$JK/_tasks/t.md"
+rm -f "$(at ja "$JK/_tasks/t.md")"
 rec() { printf '## %s %s s:x\n%s\n\n' "$1" "$2" "$3"; }
-{ rec 2026-01-01T00:00:00Z-aaaa open goal; } > "$(data ja)/$JK/_tasks/m.md"
+{ rec 2026-01-01T00:00:00Z-aaaa open goal; } > "$(at ja "$JK/_tasks/m.md")"
 on ja sync --quiet; on jb sync --quiet
 ok "a repo called tasks keeps its key" "$(exists jb "projects/github.com/j/tasks/project.md")" 0
 ok "journal reaches the other machine" "$(exists jb "$JK/_tasks/m.md")" 0
 ok "archive reaches the other machine" "$(exists jb "$JK/_tasks/archive/2026-01/o.md")" 0
-{ rec 2026-01-01T00:00:01Z-bbbb note "from a"; } >> "$(data ja)/$JK/_tasks/m.md"
-{ rec 2026-01-01T00:00:02Z-cccc next "from b"; } >> "$(data jb)/$JK/_tasks/m.md"
+{ rec 2026-01-01T00:00:01Z-bbbb note "from a"; } >> "$(at ja "$JK/_tasks/m.md")"
+{ rec 2026-01-01T00:00:02Z-cccc next "from b"; } >> "$(at jb "$JK/_tasks/m.md")"
 on ja sync --quiet; on jb sync --quiet; on ja sync --quiet
-ok "merge: both machines agree" "$(cmp -s "$(data ja)/$JK/_tasks/m.md" "$(data jb)/$JK/_tasks/m.md"; echo $?)" 0
-ok "merge: no record lost" "$(grep -c '^## ' "$(data jb)/$JK/_tasks/m.md")" 3
-ok "merge: in order of id" "$(grep '^## ' "$(data jb)/$JK/_tasks/m.md" | cut -d' ' -f3 | paste -sd, -)" "open,note,next"
-ok "merge: no conflict file" "$(find "$(data jb)/$JK" -path '*superseded*' | wc -l | tr -d ' ')" 0
-ok "merge: no markers" "$(grep -c '<<<<' "$(data jb)/$JK/_tasks/m.md")" 0
+ok "merge: both machines agree" "$(cmp -s "$(at ja "$JK/_tasks/m.md")" "$(at jb "$JK/_tasks/m.md")"; echo $?)" 0
+ok "merge: no record lost" "$(grep -c '^## ' "$(at jb "$JK/_tasks/m.md")")" 3
+ok "merge: in order of id" "$(grep '^## ' "$(at jb "$JK/_tasks/m.md")" | cut -d' ' -f3 | paste -sd, -)" "open,note,next"
+ok "merge: no conflict file" "$(find "$(at jb "$JK")" -path '*superseded*' | wc -l | tr -d ' ')" 0
+ok "merge: no markers" "$(grep -c '<<<<' "$(at jb "$JK/_tasks/m.md")")" 0
 # first sync of a machine that already has its own copy
 mkdir -p "$T/jd"; mkdir -p "$(dirname "$(conf jd)")"; printf 'default = %s\n' "$JS" > "$(conf jd)"
 mk jd "$JK/_tasks/m.md" "$(rec 2026-01-01T00:00:03Z-dddd note 'from d')"
 on jd sync --quiet
-ok "first sync joins a journal" "$(grep -c '^## ' "$(data jd)/$JK/_tasks/m.md")" 4
+ok "first sync joins a journal" "$(grep -c '^## ' "$(at jd "$JK/_tasks/m.md")")" 4
 # tasks from another machine reach the session working on the project, once
 on jb sync --quiet
-{ rec 2026-01-01T00:00:05Z-eeee open "new goal"; } > "$(data ja)/$JK/_tasks/fresh.md"
+{ rec 2026-01-01T00:00:05Z-eeee open "new goal"; } > "$(at ja "$JK/_tasks/fresh.md")"
 on ja sync --quiet
 case "$(on jb sync)" in *"github.com/j/r: fresh (new)"*) r=y ;; *) r=n ;; esac; ok "arrivals: sync prints them" $r y
 mkdir -p "$T/jr"; git -C "$T/jr" init -q; git -C "$T/jr" remote add origin git@github.com:j/r.git
@@ -421,12 +434,12 @@ hook() { (cd "$T/jr" && printf '{"hook_event_name":"PostToolUse","session_id":"s
 case "$(hook)" in *additionalContext*"fresh (new)"*) r=y ;; *) r=n ;; esac; ok "arrivals: the hook tells the agent" $r y
 ok "arrivals: only once" "$(hook)" ""
 # a closed task whose old journal came back: the copy goes, on both machines
-mkdir -p "$(data ja)/$JK/_tasks/archive/2026-01"
-{ cat "$(data ja)/$JK/_tasks/fresh.md"; rec 2026-01-01T00:00:06Z-ffff close done; } > "$(data ja)/$JK/_tasks/archive/2026-01/fresh.md"
+mkdir -p "$(at ja "$JK/_tasks/archive/2026-01")"
+{ cat "$(at ja "$JK/_tasks/fresh.md")"; rec 2026-01-01T00:00:06Z-ffff close done; } > "$(at ja "$JK/_tasks/archive/2026-01/fresh.md")"
 on ja sync --quiet; on jb sync --quiet; on jb sync --quiet
 ok "stale copy of a closed journal dropped" "$(exists ja "$JK/_tasks/fresh.md")$(exists jb "$JK/_tasks/fresh.md")" 11
-cp "$(data ja)/$JK/_tasks/m.md" "$(data ja)/$JK/_tasks/archive/2026-01/m.md"
-{ rec 2026-01-01T00:00:08Z-acac note "new work"; } >> "$(data ja)/$JK/_tasks/m.md"
+cp "$(at ja "$JK/_tasks/m.md")" "$(at ja "$JK/_tasks/archive/2026-01/m.md")"
+{ rec 2026-01-01T00:00:08Z-acac note "new work"; } >> "$(at ja "$JK/_tasks/m.md")"
 on ja sync --quiet
 ok "a journal with records after the close stays" "$(exists ja "$JK/_tasks/m.md")" 0
 
@@ -442,27 +455,27 @@ REAL_GIT=$(command -v git)
   printf 'exec "%s" "$@"\n' "$REAL_GIT"
 } > "$T/shim/git"
 chmod +x "$T/shim/git"
-raced() { RACE_FILE="$(data ra)/$1" RACE_TEXT="$2" PATH="$T/shim:$PATH" on ra sync --quiet; rm -f "$(data ra)/$1.done"; }
+raced() { RACE_FILE="$(at ra "$1")" RACE_TEXT="$2" PATH="$T/shim:$PATH" on ra sync --quiet; rm -f "$(at ra "$1.done")"; }
 mk ra "$RK/_tasks/t.md" "$(rec 2026-01-01T00:00:01Z-aaaa open 'goal')"
 mk ra "$RK/CORE.md" "core one"
 on ra sync --quiet
 raced "$RK/_tasks/t.md" "$(rec 2026-01-01T00:00:02Z-bbbb note 'written during sync')"
-ok "race: journal record survives" "$(grep -c 'written during sync' "$(data ra)/$RK/_tasks/t.md")" 1
+ok "race: journal record survives" "$(grep -c 'written during sync' "$(at ra "$RK/_tasks/t.md")")" 1
 on ra sync --quiet; on rb sync --quiet
-ok "race: it reaches the other machine" "$(grep -c 'written during sync' "$(data rb)/$RK/_tasks/t.md")" 1
+ok "race: it reaches the other machine" "$(grep -c 'written during sync' "$(at rb "$RK/_tasks/t.md")")" 1
 raced "$RK/CORE.md" "edit during sync"
-ok "race: CORE edit survives" "$(grep -c 'edit during sync' "$(data ra)/$RK/CORE.md")" 1
+ok "race: CORE edit survives" "$(grep -c 'edit during sync' "$(at ra "$RK/CORE.md")")" 1
 on ra sync --quiet; on rb sync --quiet
 # Both sides changed: the other machine's record and a record written during the sync.
-printf '%s\n' "$(rec 2026-01-01T00:00:03Z-cccc note 'from b')" >> "$(data rb)/$RK/_tasks/t.md"; on rb sync --quiet
+printf '%s\n' "$(rec 2026-01-01T00:00:03Z-cccc note 'from b')" >> "$(at rb "$RK/_tasks/t.md")"; on rb sync --quiet
 raced "$RK/_tasks/t.md" "$(rec 2026-01-01T00:00:04Z-dddd note 'local during merge')"
-ok "race: remote record arrives" "$(grep -c 'from b' "$(data ra)/$RK/_tasks/t.md")" 1
-ok "race: local record kept beside it" "$(grep -c 'local during merge' "$(data ra)/$RK/_tasks/t.md")" 1
+ok "race: remote record arrives" "$(grep -c 'from b' "$(at ra "$RK/_tasks/t.md")")" 1
+ok "race: local record kept beside it" "$(grep -c 'local during merge' "$(at ra "$RK/_tasks/t.md")")" 1
 on ra sync --quiet; on rb sync --quiet
-printf 'core from b\n' > "$(data rb)/$RK/CORE.md"; on rb sync --quiet
+printf 'core from b\n' > "$(at rb "$RK/CORE.md")"; on rb sync --quiet
 raced "$RK/CORE.md" "core local during merge"
-ok "race: local CORE keeps the name" "$(grep -c 'core local during merge' "$(data ra)/$RK/CORE.md")" 1
-ok "race: remote CORE kept beside it" "$(cat "$(data ra)/$RK/superseded/conflict-remote/CORE.md")" "core from b"
+ok "race: local CORE keeps the name" "$(grep -c 'core local during merge' "$(at ra "$RK/CORE.md")")" 1
+ok "race: remote CORE kept beside it" "$(cat "$(at ra "$RK/superseded/conflict-remote/CORE.md")")" "core from b"
 
 # --- memory hub: a namespace per member (docs/hub.md) ---
 HB=$(bare hub); HK=projects/github.com/o/hub
@@ -492,10 +505,10 @@ ok "hub: identity is namespaced too" "$(git -C "$HB" show main:identity/@alice/I
 ok "hub: nothing outside the layout" "$(git -C "$HB" ls-tree -r --name-only main | grep -vE '^(README\.md|contacts\.md|identity/@|projects/.*/@)' | wc -l | tr -d ' ')" 0
 ok "hub: both are in the contact book" "$(git -C "$HB" show main:contacts.md | grep -cE '^\| (alice|bob) \|')" 2
 on m1 sync --quiet
-ok "hub: another member's memory stays out of the data dir" "$(rd m1 "$HK/CORE.md"):$(exists m1 identity/@bob):$(exists m1 "$HK/@bob")" "alice knows:1:1"
+ok "hub: another member's memory stays out of the data dir" "$(rd m1 "$HK/CORE.md"):$(test -e "$(data m1)/identity/@bob"; echo $?):$(test -e "$(data m1)/$HK/@bob"; echo $?)" "alice knows:1:1"
 on m2 sync --quiet
 ok "hub: the member's other machine gets it" "$(rd m2 "$HK/CORE.md"):$(rd m2 identity/IDENTITY.md):$(rd m2 "$HK/_tasks/t1.md" | wc -l | tr -d ' ')" "alice knows:alice:1"
-rm "$(data m1)/$HK/_tasks/t1.md"; on m1 sync --quiet; on m2 sync --quiet
+rm "$(at m1 "$HK/_tasks/t1.md")"; on m1 sync --quiet; on m2 sync --quiet
 ok "hub: a deletion travels inside the namespace" "$(exists m2 "$HK/_tasks/t1.md"):$(git -C "$HB" show "main:$HK/@bob/CORE.md")" "1:bob knows"
 # --- the index counts other members' open tasks ---
 mk m3 "$HK/_tasks/bobs.md" "$(printf '## 2026-01-02T00:00:00Z-bbbb open s:2\nbob goal')"; on m3 sync --quiet; on m1 sync --quiet
@@ -505,7 +518,7 @@ case "$(cd "$HR" && on m1 state --all)" in *"bob:"*"bobs ["*"bob goal"*) r=y ;; 
 mk m3 "$HK/CORE.md" "bob knows the zebra crossing"; on m3 sync --quiet; on m1 sync --quiet
 r=$(cd "$HR" && PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" on m1 search --here zebra 2>/dev/null)
 case "$r" in *"other members"*"@bob/CORE.md"*zebra*) x=y ;; *) x=n ;; esac; ok "hub: search finds another member's text" $x y
-case "$(cd "$HR" && on m1 search --here alice 2>/dev/null)" in *"@alice"*) x=y ;; *) x=n ;; esac; ok "hub: own namespace is not searched twice" $x n
+case "$(cd "$HR" && on m1 search --here alice 2>/dev/null)" in *"other members"*"@alice"*) x=y ;; *) x=n ;; esac; ok "hub: own namespace is not searched twice" $x n
 r=$(cd "$T" && MEMORY_3LAYER_SCOPE=github.com/o/ PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" on m1 search zebra 2>/dev/null)
 case "$r" in *"@bob/CORE.md"*) x=y ;; *) x=n ;; esac; ok "hub: a scope keeps other members' text of its projects" $x y
 r=$(cd "$T" && MEMORY_3LAYER_SCOPE=elsewhere/ PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" on m1 search zebra 2>/dev/null)
@@ -514,7 +527,7 @@ case "$r" in *"@bob/CORE.md"*) x=y ;; *) x=n ;; esac; ok "hub: and leaves out th
 mkdir -p "$T/fake"; printf '%s\n' '#!/bin/sh' "printf '%s\\n200' '{\"indexed\":null,\"results\":[{\"login\":\"alice\",\"path\":\"$HK/@alice/CORE.md\",\"line\":1,\"kind\":\"core\",\"snippet\":\"own zebra\",\"score\":12.345},{\"login\":\"bob\",\"path\":\"$HK/@bob/CORE.md\",\"line\":1,\"kind\":\"core\",\"snippet\":\"bob zebra\"}]}'" > "$T/fake/curl"; chmod +x "$T/fake/curl"
 printf 'tok' | on m1 secret put hubtok >/dev/null; cp "$(conf m1)" "$T/conf.m1"; sed -i.bak "s#^\[storage $HB\]#&\npassword = secret://hubtok#" "$(conf m1)"
 r=$(cd "$HR" && PATH="$T/fake:$PATH" MEMORY_3LAYER_SEARCH_URL=file:///search on m1 search --here zebra 2>&1)
-case "$r" in *"own memory, search of hub"*"$(data m1)/$HK/CORE.md:1"$'\t'"12.3 [core] own zebra"*"other members"*"@bob/CORE.md:1"*) x=y ;; *) x=n ;; esac; ok "hub search: own results come first, with paths in the data dir" $x y
+case "$r" in *"own memory, search of hub"*"$(at m1 "$HK/CORE.md:1")"$'\t'"12.3 [core] own zebra"*"other members"*"@bob/CORE.md:1"*) x=y ;; *) x=n ;; esac; ok "hub search: own results come first, with paths in the data dir" $x y
 case "$r" in *"qmd is not installed"*) x=y ;; *) x=n ;; esac; ok "hub search: a project it covers is not searched again" $x n
 cp "$T/conf.m1" "$(conf m1)"
 git -C "$T/hubclone" pull -q origin main 2>/dev/null; on m1 hub contact rm "$T/hubclone" bob >/dev/null
@@ -541,14 +554,14 @@ mk m1 "$HK/_tasks/x.files/big.txt" "$(printf '%0300d' 0)"; mk m1 "$HK/CORE.md" "
 export MEMORY_3LAYER_FILE_BYTES=200
 on m1 sync >/dev/null 2>&1; mk m1 "$HK/CORE.md" "alice after big 2"; on m1 sync >/dev/null 2>&1; on m1 sync >/dev/null 2>&1
 ok "too large: the rest is sent" "$?:$(git -C "$HB" show "main:$HK/@alice/CORE.md")" "0:alice after big 2"
-ok "too large: the file stays here" "$(test -s "$(data m1)/$HK/_tasks/x.files/big.txt"; echo $?)" 0
+ok "too large: the file stays here" "$(test -s "$(at m1 "$HK/_tasks/x.files/big.txt")"; echo $?)" 0
 case "$(on m1 sync status)" in *"over its size limit"*big.txt*) r=y ;; *) r=n ;; esac; ok "too large: status names it" $r y
-rm "$(data m1)/$HK/_tasks/x.files/big.txt"; on m1 sync --quiet
+rm "$(at m1 "$HK/_tasks/x.files/big.txt")"; on m1 sync --quiet
 # The same file deleted before the next sync is still in the commits not sent.
 mk m1 "$HK/_tasks/x.files/big.txt" "$(printf '%0301d' 0)"; mk m1 "$HK/CORE.md" "alice after big 3"
 on m1 sync >/dev/null 2>&1; on m1 sync --pull >/dev/null 2>&1
 case "$(on m1 sync status)" in *"push refused"*) r=y ;; *) r=n ;; esac; ok "too large: a pull does not hide the refusal" $r y
-rm "$(data m1)/$HK/_tasks/x.files/big.txt"; on m1 sync >/dev/null 2>&1
+rm "$(at m1 "$HK/_tasks/x.files/big.txt")"; on m1 sync >/dev/null 2>&1
 ok "too large: deleted before it was sent, the rest is sent" "$?:$(git -C "$HB" show "main:$HK/@alice/CORE.md")" "0:alice after big 3"
 unset MEMORY_3LAYER_FILE_BYTES; rm "$HB/hooks/pre-receive"
 
@@ -558,7 +571,7 @@ stamp_time() { stat -c %Y "$TL" 2>/dev/null || stat -f %m "$TL"; }
 TS=$(bare tick); TK=projects/github.com/o/tick; TL="$T/ta/.local/state/memory-3layer/last-sync"
 mkdir -p "$T/ta" "$T/tn"; mkdir -p "$(dirname "$(conf ta)")"; printf 'default = %s\n' "$TS" > "$(conf ta)"
 pushed() { git -C "$TS" log --oneline 2>/dev/null | wc -l | tr -d ' '; }
-on tn sync tick; ok "tick: no storage does nothing" "$?:$(test -e "$T/tn/.local/state/memory-3layer/stores"; echo $?)" "0:1"
+on tn sync tick; ok "tick: no storage does nothing" "$?:$(test -e "$T/tn/.local/state/memory-3layer/storages"; echo $?)" "0:1"
 mk ta "$TK/CORE.md" "one"
 on ta sync tick; sleep 0.3; waitsync ta
 ok "tick: first run syncs" "$(pushed)" 1
@@ -639,7 +652,7 @@ case "$(ctx u ulone)$(on u sync status 2>&1)" in *"goes to no storage"*|*"not sy
 U2=$(bare oldkey); mkdir -p "$(dirname "$(conf u3)")" "$(dirname "$(conf u2)")"
 printf 'default = %s\n' "$U2" > "$(conf u3)"; mk u3 "projects/$KO/CORE.md" old; on u3 sync --quiet
 printf 'default = none\n[project %s]\ndefault = %s\n' "$KO" "$U2" > "$(conf u2)"
-mk u2 "projects/$KN/CORE.md" new; printf '%s\t%s\n' "$KO" "$KN" > "$(data u2)/aliases.tsv"
+mk u2 "projects/$KN/CORE.md" new; printf '%s\t%s\n' "$KO" "$KN" > "$(at u2 "aliases.tsv")"
 on u2 sync --quiet
 repo unew o/new
 case "$(ctx u2 unew)" in *"SYNC ROUTE"*"under its old key $KO"*) x=y ;; *) x=n ;; esac; ok "old key: the session hears where its memory was left" $x y
@@ -658,8 +671,9 @@ mkdir -p "$T/ar1" "$T/ar2" "$T/ar3"
 for m in ar1 ar2; do on $m sync init "$(bare "other-$m")" >/dev/null; on $m hub add mine "$AH" --login alice >/dev/null; done
 on ar1 area new culture >/dev/null 2>&1; ok "area: a hub never synced is not guessed at" $? 2
 on ar1 sync --quiet; on ar2 sync --quiet
-AK=projects/hub.example/alice/culture; AD="$(data ar1)/$AK"
+AK=projects/hub.example/alice/culture; 
 on ar1 area new culture >/dev/null; ok "area: created" "$?:$(exists ar1 "$AK/CORE.md")" 0:0
+AD="$(at ar1 "$AK")"
 on ar1 area new culture >/dev/null 2>&1; ok "area: not created twice" $? 2
 mkdir -p "$AD/_files/films"; echo "Stalker" > "$AD/_files/films/seen.md"; head -c 1100000 /dev/zero | tr '\0' a > "$AD/_files/big.txt"
 ok "area: a session in its directory has its key" "$(cd "$AD/_files/films" && on ar1 key)" hub.example/alice/culture
@@ -679,6 +693,24 @@ on ar1 area new books >/dev/null 2>&1; ok "area: several hubs, the user is asked
 on ar1 area new books --hub hub.example/alice >/dev/null; ok "area: --hub names one" "$(exists ar1 projects/hub.example/alice/books/CORE.md)" 0
 mkdir -p "$T/hn/.config/memory-3layer"; printf '[storage %s]\nlogin = alice\npassword = secret://hub-memory\n' "$AH" > "$(conf hn)"
 on hn hub add memory "$HB" --login alice >/dev/null 2>&1; ok "hub: a name that holds another hub's token is not taken over" "$?:$(grep -c '^\[storage' "$(conf hn)")" 1:1
+
+# --- memory as version 9 kept it, without the author's name in the path ---
+UP=$(bare up); UK=projects/github.com/u/r; U="$(data up1)"; ST="$T/up1/.local/state/memory-3layer/storages"
+rec() { printf '## 2026-01-0%sT00:00:00Z-%s note s:1\n%s\n' "$1" "$2" "$3"; }
+mkdir -p "$U/$UK/_tasks/t.files/@x" "$U/identity"; echo me > "$U/identity/IDENTITY.md"; echo core > "$U/$UK/CORE.md"
+echo f > "$U/$UK/_tasks/t.files/@x/f.md"; rec 1 aaaa one > "$U/$UK/_tasks/t.md"
+on up1 sync init "$UP" >/dev/null; on up1 sync --quiet 2>/dev/null
+ok "from 9: every file is under the author" "$(cd "$U" && find . -type f | LC_ALL=C sort | tr '\n' ' ')" \
+  "./.me ./identity/@tester/IDENTITY.md ./$UK/@tester/CORE.md ./$UK/@tester/_tasks/t.files/@x/f.md ./$UK/@tester/_tasks/t.md "
+ok "from 9: the storage keeps its paths" "$(git -C "$UP" ls-tree -r --name-only main | grep -c "^$UK/CORE.md$\|^$UK/_tasks/t.files/@x/f.md$")" 2
+# A client of 9 left on the machine writes its own way again.
+mkdir -p "$U/$UK/_tasks"; echo core > "$U/$UK/CORE.md"; { rec 1 aaaa one; rec 2 bbbb two; } > "$U/$UK/_tasks/t.md"; echo old > "$U/$UK/x.md"; echo new > "$U/$UK/@tester/x.md"
+
+on up1 sync --quiet 2>/dev/null
+ok "from 9: what it wrote since is taken in" "$(grep -c '^## ' "$U/$UK/@tester/_tasks/t.md"):$(cat "$U/$UK/@tester/x.md"):$(cat "$U/$UK/@tester/superseded/conflict-version-9/x.md"):$(ls -A "$U/$UK")" "2:new:old:@tester"
+ok "from 9: its sync has no place to start" "$(mkdir -p "${ST%/*}/stores/x" 2>/dev/null; echo $?):$(ls "$ST" | grep -c seen)" 1:1
+rm "$U/$UK/@tester/CORE.md"; on up1 sync --quiet 2>/dev/null
+ok "from 9: a deletion still reaches the storage" "$(git -C "$UP" cat-file -e "main:$UK/CORE.md" 2>/dev/null; echo $?)" 128
 
 echo; [[ $fail -eq 0 ]] && echo "all $n passed" || echo "FAILED"
 exit $fail
