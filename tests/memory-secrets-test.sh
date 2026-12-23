@@ -74,6 +74,16 @@ ok "ignore mark" "$(ms scan "$M/c.md")" ""
 printf 'https://example.org/rubric/posiluut-tisk-na-rosiu-novimi-sankciami-ta-obmezennami.html\n' > "$M/u.md"
 ok "sk- inside a word of an address is no key" "$(ms scan "$M/u.md")" ""; rm "$M/u.md"
 
+# Tokens known by their form, with no key next to them. Built here, so that no scanner takes this file for a leak.
+z() { printf "%0$1d" 7; }
+BEARER="q$(z 30)"
+printf '%s\n' "AIza$(z 35)" "npm_$(z 36)" "dop_v1_$(z 64)" "sk_live_$(z 24)" "hf_$(z 34)" "bot712345678:AA$(z 33)" "xapp-1-$(z 30)" \
+  "Authorization: Bearer $BEARER" 'Bearer <your-token-goes-here-1>' 'Bearer your-access-token-goes-here-1' 'bearer authentication-is-required' > "$M/v.md"
+ok "tokens known by their form" "$(ms scan "$M/v.md" | sed 's/.*://' | sort -n | tr '\t\n' ': ')" \
+  "1:service-token 2:service-token 3:service-token 4:service-token 5:service-token 6:service-token 7:slack 8:bearer "
+ms adopt "$M/v.md:8" bearer-t >/dev/null
+ok "adopt takes a bearer token without the word" "$(sed -n 8p "$M/v.md")" "Authorization: Bearer secret://bearer-t"; ms rm bearer-t; rm "$M/v.md"
+
 # --- adopt ---
 printf 'line one %s and again %s\nsecond line\n' "$GH" "$GH" > "$M/d.md"
 ms adopt "$M/d.md:1" gh-token >/dev/null

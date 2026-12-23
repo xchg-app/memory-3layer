@@ -168,9 +168,11 @@ find_secrets() {
     'gitlab|glpat-[A-Za-z0-9_-]{16,}'
     'github|gh[pousr]_[A-Za-z0-9]{30,}'
     'github|github_pat_[A-Za-z0-9_]{30,}'
-    'slack|xox[abprs]-[A-Za-z0-9-]{10,}'
+    'slack|(xox[abprs]|xapp)-[A-Za-z0-9-]{10,}'
     'aws|AKIA[0-9A-Z]{16}'
     'jwt|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'
+    # Google, npm, DigitalOcean, Stripe, Hugging Face, a Telegram bot. One pattern: each costs a grep a file.
+    'service-token|AIza[A-Za-z0-9_-]{35}|npm_[A-Za-z0-9]{36}|do[opr]_v1_[a-f0-9]{64}|[sr]k_live_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{34}|[0-9]{8,10}:AA[A-Za-z0-9_-]{33}'
     'private-key|-----BEGIN [A-Z ]*PRIVATE KEY-----'
   )
   for kind in "${kinds[@]}"; do
@@ -185,6 +187,13 @@ find_secrets() {
     v=$(url_value "$raw")
     is_placeholder "$v" || printf '%s\t%s\t%s\n' "$ln" url-password "$v"
   done < <(printf '%s' "$text" | grep -nEoa '[a-zA-Z][a-zA-Z0-9+.-]*://[^:/@[:space:]]*:[^/@[:space:]]{3,}@' || true)
+  while IFS=: read -r ln raw; do
+    [[ -n "$ln" ]] || continue
+    v=${raw##*[[:space:]]}
+    is_placeholder "$v" && continue
+    looks_random "$v" || continue
+    printf '%s\t%s\t%s\n' "$ln" bearer "$v"
+  done < <(printf '%s' "$text" | grep -nEoa '[Bb]earer[[:space:]]+[A-Za-z0-9._~+/=-]{20,}' || true)
   while IFS=: read -r ln raw; do
     [[ -n "$ln" ]] || continue
     v=$(kv_value "$raw")
