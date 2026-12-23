@@ -1,5 +1,9 @@
 # Changelog
 
+## v9.0.8 — 2026-12-23 — More tokens the secret scan knows
+
+- The secret scan, and with it the guard, the journals and sync, now knows more tokens by their form, with no `token=` next to them: Google, npm, DigitalOcean, Stripe, Hugging Face, Telegram bots, Slack `xapp-`, and what follows `Bearer`.
+
 ## v9.0.7 — 2026-12-23 — Search that finds more
 
 - To the local search, qmd, `е` and `ё` are different letters: «отчет» found nothing where the notes say «отчёт». A word is now also searched in its other spelling, when memory has it. Plain-text search takes the two as one letter.
