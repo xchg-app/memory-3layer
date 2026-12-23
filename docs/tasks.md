@@ -71,7 +71,7 @@ A command that names a task takes it from the project of the current directory. 
 
 The index shows the start of the last `next`. A `next` longer than `TASK_NEXT_CHARS` (300, `0` for never) is saved, and the answer asks for a note and a short next: in the first weeks a third to a half of them were reports on what was done. When that record first tells what was done and the step comes after a `next:` or `Дальше:` marker, the index shows the step. The session context says what each record type is for, because a long session loses the convention after a compaction: `note` is what was done and learned, `decision` a choice and why, `next` the step ahead.
 
-Files a task needs beyond the session, such as scripts for a later rollback, go into the directory `task files <slug>` prints: `_tasks/<slug>.files/`. The guard lets those be written directly, and `task close` moves the directory to the archive with the journal.
+Files a task needs beyond the session, such as scripts for a later rollback, go into the directory `task files <slug>` prints: `_tasks/<slug>.files/`. The guard lets those be written directly, and `task close` moves the directory to the archive with the journal. When `CORE.md` names the old path, `task close` shows those lines and the new path; the agent corrects them.
 
 ## Checkpoints
 

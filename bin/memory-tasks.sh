@@ -500,6 +500,11 @@ cmd_close() {
   printf 'closed %s -> %s\n' "$1" "${dest#"$PD"/}"
   # Told here, while the agent still knows what it left: a rule read at the start is far behind.
   echo "If the result names anything left undone, no later session is shown it: put it in CORE.md, or open a task for it."
+  # CORE.md may name the journal or the files by the path they had while the task was open.
+  local links; links=$(grep -nF -e "_tasks/$1.files" -e "_tasks/$1.md" "$CORE" 2>/dev/null | cut -c1-200)
+  [[ -z "$links" ]] || printf 'CORE.md still points to where this task was. The new path is %s (its files: %s). Correct these lines:\n%s\n' \
+    "${dest#"$PD"/}" "$(d=${dest#"$PD"/}; printf '%s' "${d%.md}.files/")" "$links"
+  return 0
 }
 
 redact_locked() {

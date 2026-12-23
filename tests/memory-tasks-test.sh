@@ -266,7 +266,11 @@ m task files nosuch >/dev/null 2>&1; ok "files of an unknown task refused" $? 2
 echo x | m task close nosuch >/dev/null 2>&1; ok "close unknown refused" $? 2
 printf '' | m task close ship >/dev/null 2>&1; ok "close needs a result" $? 2
 out=$(sleep 5 | MEMORY_3LAYER_STDIN_WAIT=1 m task close ship 2>&1); ok "close does not hang on an open empty stdin" $? 2
+cp "$J/../CORE.md" "$T/core.keep" 2>/dev/null; printf '\nRollback: `_tasks/ship.files/rollback.sh`\nOther: `_tasks/ship2.files/x`\n' >> "$J/../CORE.md"
 out=$(echo "Shipped v1" | m task close ship); ok "close works" $? 0; has "close asks for what is left undone" "$out" "left undone"
+ok "close shows what CORE.md still points to" "$(grep -c '^[0-9]*:.*_tasks/ship\.files/rollback.sh' <<< "$out")$(grep -c ship2 <<< "$out")" 10
+has "close gives the new path of the files" "$out" "archive/$(date -u +%Y-%m)/ship.files/"
+if [[ -f "$T/core.keep" ]]; then mv "$T/core.keep" "$J/../CORE.md"; else rm "$J/../CORE.md"; fi
 ok "journal left the active list" "$(test -e "$J/ship.md"; echo $?)" 1
 A=$(ls "$J"/archive/*/ship.md); ok "journal archived whole" "$(grep -c 'just a note' "$A")" 1
 ok "files moved with the journal" "$(cat "${A%.md}.files/rollback.sh")" "echo rollback"

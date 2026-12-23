@@ -1,5 +1,9 @@
 # Changelog
 
+## v9.1.2 — 2026-12-23 — Links to a closed task's files
+
+- `task close` moves a task's journal and files to the archive, and a line of `CORE.md` that named them by path then pointed nowhere. It now shows such lines with the new path, for the agent to correct. `CORE.md` itself is not changed.
+
 ## v9.1.1 — 2026-12-23 — A scan that says what it did not read
 
 - `secret scan` of a path that does not exist, or of a file or directory it may not read, printed nothing and exited 0, as if there were no secrets. It now names what was not checked and exits 2; 1 is still for a finding. Sync keeps such a file local and says why.
