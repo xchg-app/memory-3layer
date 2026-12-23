@@ -516,7 +516,7 @@ git -C "$T/hubclone" pull -q origin main 2>/dev/null; on m1 hub contact rm "$T/h
 ok "hub: contact rm takes the row out" "$(grep -c '^| bob |' "$T/hubclone/contacts.md"):$(grep -c '^| alice |' "$T/hubclone/contacts.md")" "0:1"
 git -C "$T/hubclone" reset -q --hard origin/main
 # --- a machine with another default learns the hub's projects ---
-mkdir -p "$T/m4"; on m4 sync init "$(bare other)" >/dev/null; on m4 hub add team "$HB" --login alice >/dev/null
+mkdir -p "$T/m4"; on m4 sync init "$(bare other)" >/dev/null; on m4 sync --quiet; ok "an empty storage is not a refusal" $? 0; on m4 hub add team "$HB" --login alice >/dev/null
 on m4 sync --quiet
 ok "hub: a project found in a hub is kept there" "$(rd m4 "$HK/CORE.md"):$(grep -c "^\[project github.com/o/hub\]" "$(conf m4)")" "alice knows:1"
 on m4 sync --quiet; ok "hub: the rule is written once" "$(grep -c "^\[project github.com/o/hub\]" "$(conf m4)")" 1
@@ -538,7 +538,14 @@ on m1 sync >/dev/null 2>&1; mk m1 "$HK/CORE.md" "alice after big 2"; on m1 sync 
 ok "too large: the rest is sent" "$?:$(git -C "$HB" show "main:$HK/@alice/CORE.md")" "0:alice after big 2"
 ok "too large: the file stays here" "$(test -s "$(data m1)/$HK/_tasks/x.files/big.txt"; echo $?)" 0
 case "$(on m1 sync status)" in *"over its size limit"*big.txt*) r=y ;; *) r=n ;; esac; ok "too large: status names it" $r y
-unset MEMORY_3LAYER_FILE_BYTES; rm "$HB/hooks/pre-receive" "$(data m1)/$HK/_tasks/x.files/big.txt"; on m1 sync --quiet
+rm "$(data m1)/$HK/_tasks/x.files/big.txt"; on m1 sync --quiet
+# The same file deleted before the next sync is still in the commits not sent.
+mk m1 "$HK/_tasks/x.files/big.txt" "$(printf '%0301d' 0)"; mk m1 "$HK/CORE.md" "alice after big 3"
+on m1 sync >/dev/null 2>&1; on m1 sync --pull >/dev/null 2>&1
+case "$(on m1 sync status)" in *"push refused"*) r=y ;; *) r=n ;; esac; ok "too large: a pull does not hide the refusal" $r y
+rm "$(data m1)/$HK/_tasks/x.files/big.txt"; on m1 sync >/dev/null 2>&1
+ok "too large: deleted before it was sent, the rest is sent" "$?:$(git -C "$HB" show "main:$HK/@alice/CORE.md")" "0:alice after big 3"
+unset MEMORY_3LAYER_FILE_BYTES; rm "$HB/hooks/pre-receive"
 
 # --- tick ---
 waitsync() { local i; for i in $(seq 1 50); do [[ -z "$(find "$T/$1" -name '*.lock' 2>/dev/null)" ]] && return; sleep 0.1; done; }

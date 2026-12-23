@@ -801,6 +801,8 @@ hold_large() {
   # machine, and the commits not sent are made again without them, since a server checks
   # every file of a push and not only the last state. Their paths are kept in
   # $CLONE.large, so the next syncs leave them out, and the session is told.
+  # A file that was over the limit only in between, deleted or made smaller since, is
+  # still in the commits not sent: they are made again for it too.
   local c n=0
   (( FILE_BYTES > 0 )) && remote_ref || return 1
   while IFS= read -r c; do
@@ -808,12 +810,16 @@ hold_large() {
     printf '%s\n' "$c" >> "$CLONE.large"; n=$((n + 1))
     printf '%s: too large for this storage, stays on this machine: %s\n' "$ADDR" "$c" >&2
   done < <(g diff --name-only --no-renames --diff-filter=AM "origin/$BRANCH" HEAD)
+  (( n > 0 )) || n=$(g rev-list --objects "origin/$BRANCH..HEAD" | g cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' |
+    awk -v max="$FILE_BYTES" '$1 == "blob" && $2 > max { n++ } END { print n + 0 }')
   (( n > 0 )) || return 1
   g reset -q --soft "origin/$BRANCH"
-  while IFS= read -r c; do
-    g rm -q --cached --ignore-unmatch -- "$c"; rm -f "$CLONE/$c"
-    g checkout -q "origin/$BRANCH" -- "$c" 2>/dev/null
-  done < "$CLONE.large"
+  if [[ -s "$CLONE.large" ]]; then
+    while IFS= read -r c; do
+      g rm -q --cached --ignore-unmatch -- "$c"; rm -f "$CLONE/$c"
+      g checkout -q "origin/$BRANCH" -- "$c" 2>/dev/null
+    done < "$CLONE.large"
+  fi
   commit_local
 }
 
@@ -1050,7 +1056,7 @@ sync_store() {
   if [[ "$MODE" == full && -s "$CLONE.refused" ]] && hold_large; then rm -f "$CLONE.refused"; fi
   # A push the server refused is not repeated until there is something new to send:
   # the answer would be the same, and each try costs the server a check.
-  if [[ "$MODE" == full && "$(head -n1 "$CLONE.refused" 2>/dev/null)" == "$(git -C "$CLONE" rev-parse -q --verify HEAD 2>/dev/null)" ]]; then
+  if [[ "$MODE" == full && -s "$CLONE.refused" && "$(head -n1 "$CLONE.refused")" == "$(git -C "$CLONE" rev-parse -q --verify HEAD 2>/dev/null)" ]]; then
     write_seen "$ADDR"
     write_state "$CLONE" fail "push refused: $(sed -n 2p "$CLONE.refused")"
     say "$ADDR: the last push was refused and nothing changed since: $(sed -n 2p "$CLONE.refused")"
@@ -1082,10 +1088,15 @@ sync_store() {
   fi
   secrets_in "$ADDR"
   git -C "$CLONE" rev-parse -q --verify HEAD > "$CLONE.base" 2>/dev/null
-  rm -f "$CLONE.refused"
+  # A pull sends nothing, so a push the server refused is still refused after it.
+  [[ "$MODE" != full ]] || rm -f "$CLONE.refused"
   write_seen "$ADDR"
   write_elsewhere "$ADDR"
-  write_state "$CLONE" ok ""
+  if [[ -s "$CLONE.refused" ]]; then
+    write_state "$CLONE" fail "push refused: $(sed -n 2p "$CLONE.refused")"
+  else
+    write_state "$CLONE" ok ""
+  fi
   say "$ADDR: synced"
   rmdir "$lock"
   return 0
