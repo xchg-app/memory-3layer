@@ -457,6 +457,13 @@ print(t); print(real); print(1 if inside else 0); sys.stdout.write(text)
   path=$(printf '%s\n' "$parsed" | sed -n 2p)
   inside=$(printf '%s\n' "$parsed" | sed -n 3p)
   text=$(printf '%s\n' "$parsed" | sed 1,3d)
+  # Memory that was moved often leaves a link at the default place. A file tool's path is
+  # resolved above, a command is only text: name the real directory in it.
+  local link="${XDG_DATA_HOME:-$HOME/.local/share}/memory-3layer"
+  if [[ "$tool" == Bash && "$link" != "$MEMORY_HOME" && "$link" -ef "$MEMORY_HOME" ]]; then
+    text=${text//"$link/"/"$MEMORY_HOME/"}
+    text=${text//"~${link#"$HOME"}/"/"$MEMORY_HOME/"}
+  fi
   if [[ -n "${MEMORY_3LAYER_IDENTITY:-}" ]]; then
     local hit=0 w real
     real=$(cd "$MEMORY_HOME" 2>/dev/null && pwd -P) || real=$MEMORY_HOME

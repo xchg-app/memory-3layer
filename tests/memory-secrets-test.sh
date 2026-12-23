@@ -162,6 +162,8 @@ D="$T/data/projects"
 ok "scope: its own project and the prefix" "$(gq Read "$(J file_path "$D/gh/o/r/CORE.md")")$(gq Edit "$(J file_path "$D/team/a/CORE.md" new_string x)")" 00
 ok "scope: no read or write elsewhere" "$(gq Read "$(J file_path "$D/own/b/CORE.md")")$(gq Write "$(J file_path "$D/gh/o/r2/CORE.md" content x)")" 22
 ok "scope: no read through a command" "$(gq Bash "$(J command "cat '$D/own/b/CORE.md'")")$(gq Bash "$(J command "cat $D/team/a/CORE.md")")" 20
+mkdir -p "$T/xdg"; ln -s "$T/data" "$T/xdg/memory-3layer"
+ok "scope: no read through a command by the link left at the default place" "$(XDG_DATA_HOME="$T/xdg" gq Bash "$(J command "cat $T/xdg/memory-3layer/projects/own/b/CORE.md")")" 2
 unset MEMORY_3LAYER_SCOPE MEMORY_3LAYER_SCOPE_HERE
 echo; [[ $fail -eq 0 ]] && echo "all $n passed" || echo "FAILED"
 exit $fail

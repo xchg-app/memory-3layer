@@ -27,6 +27,9 @@ SELF_DIR=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 # list of files here is read as plain paths.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=false
 DATA="${MEMORY_3LAYER_HOME:?}"
+# The directory itself, not a link to it: find does not enter a link it is given, and every
+# change would stay here while sync reports success.
+[[ -d "$DATA" ]] && DATA=$(cd "$DATA" && pwd -P)
 STATE="${MEMORY_3LAYER_STATE:?}"
 CONFIG_DIR="${MEMORY_3LAYER_CONFIG_DIR:?}"
 LOCAL_CONF="$CONFIG_DIR/storage.conf"

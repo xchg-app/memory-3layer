@@ -1,5 +1,10 @@
 # Changelog
 
+## v9.2.1 — 2026-12-23 — Memory behind a link
+
+- When the memory directory given to the client was a link to the real one, sync reported success and sent no change. It now works on the directory the link leads to.
+- After memory is moved and a link is left at the default place, the guard also recognizes that link in shell commands: the limits of `MEMORY_3LAYER_SCOPE` and `MEMORY_3LAYER_IDENTITY` and the ban on writing journals by hand hold for it.
+
 ## v9.2.0 — 2026-12-23 — Areas: memory for what is no repository
 
 - `memory-3layer area new <name>` makes a memory for something without a repository: books and films, purchases, a topic several projects share. It lives in a memory hub, its key is `<space>/<name>`, and a session for it is opened in the directory the command prints. When several hubs are connected, the command names them and creates nothing until one is chosen with `--hub`.

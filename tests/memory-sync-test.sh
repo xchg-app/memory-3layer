@@ -54,6 +54,11 @@ on b sync --quiet
 ok "storage intact after the empty machine" "$(git -C "$S" show main:$K/project.md)" facts
 
 # --- changes, deletions ---
+# The memory directory may be a link to where it really lives.
+mv "$(data a)" "$T/a/real"; ln -s "$T/a/real" "$(data a)"
+mk a "$K/linked.md" "via a link"; on a sync --quiet; on b sync --quiet
+ok "a linked memory directory: changes still travel" "$(rd b "$K/linked.md")" "via a link"
+rm "$(data a)"; mv "$T/a/real" "$(data a)"
 mk a "$K/project.md" "facts 2"; on a sync --quiet; on b sync --quiet
 ok "change travels" "$(rd b "$K/project.md")" "facts 2"
 rm "$(data a)/$K/SESSION.archive.2026-01.md"; on a sync --quiet; on b sync --quiet
