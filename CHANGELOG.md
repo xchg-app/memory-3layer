@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: v10.0.0 — Memory is kept by author
+## v10.0.0 — 2026-12-23 — Memory is kept by author
 
 - On the machine every file of memory now lies under its author's name, as in a hub: `identity/@<name>/IDENTITY.md`, `projects/<key>/@<name>/CORE.md`. This makes room for other people's memory beside one's own. The name is the login of the first storage, or the system user name, and is kept in `.me`.
 - The move happens by itself at the first run, and nothing is overwritten: two versions of a journal are merged, and of any other file both are kept, one under `superseded/`, and the agent is told.
