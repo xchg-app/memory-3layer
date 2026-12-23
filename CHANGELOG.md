@@ -1,5 +1,12 @@
 # Changelog
 
+## v11.1.0 — 2026-12-23 — Projects without code
+
+- `memory-3layer project new <name>` makes a project without code: books and films, purchases, a household. It gets a directory for the user's files, `~/xchg/files/<space>/<name>/`, where its sessions are opened, and memory in a hub, like any project. It takes the place of `area new`, and run for an area made before, it moves the files out of `_files/`.
+- The projects of a space share one git repository, `~/xchg/files/<space>/`. Sync commits what changed there, so there is a history without any setup. `memory-3layer project sync <git address>` also sends the files to a repository, `project sync off` stops that.
+- What two machines changed in the same place is left as it was, and the session is told to merge it with git. A file with a secret in it, or over 50 MB, is not committed, and the session is told.
+- Memory search does not look into these files. `MEMORY_3LAYER_FILES` in the config names another place for them.
+
 ## v11.0.0 — 2026-12-23 — Several hubs, and other people's memory
 
 - A project's memory can go to several hubs, each with its own levels: `write = <address> all` in one, `write = <address>` in another for `CORE.md` alone. The levels are `core`, `tasks`, `archive`, `files` and `all`. Rules written before work as they did.
