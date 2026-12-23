@@ -1,6 +1,6 @@
 ---
 contract: 1
-template: 8.0.0
+template: 9.2.0
 ---
 # Memory hub
 

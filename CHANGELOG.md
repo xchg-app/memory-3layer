@@ -1,5 +1,13 @@
 # Changelog
 
+## v9.2.0 — 2026-12-23 — Areas: memory for what is no repository
+
+- `memory-3layer area new <name>` makes a memory for something without a repository: books and films, purchases, a topic several projects share. It lives in a memory hub, its key is `<space>/<name>`, and a session for it is opened in the directory the command prints. When several hubs are connected, the command names them and creates nothing until one is chosen with `--hub`.
+- A session opened inside the memory directory now works with the project or area that directory belongs to. Before, it got a key made from the path.
+- Files kept in `_files/` next to `CORE.md` are synced with it. A file over 1 MB stays on the machine, and `sync status` names it.
+- A hub's README can name its space: `hub init` and `hub upgrade` take `--space <host>/<name>`. Without it the space is the hub's own address. The contract number is still 1, and clients before 9.2.0 keep working with such a hub.
+- `hub add` refuses a name whose token another connected hub uses. It used to replace that token.
+
 ## v9.1.2 — 2026-12-23 — Links to a closed task's files
 
 - `task close` moves a task's journal and files to the archive, and a line of `CORE.md` that named them by path then pointed nowhere. It now shows such lines with the new path, for the agent to correct. `CORE.md` itself is not changed.
