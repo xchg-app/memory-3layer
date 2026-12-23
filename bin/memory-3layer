@@ -989,7 +989,8 @@ cmd_search() {
   # connected hub wrote, shown apart because their rankings don't compare. A hub's search
   # is the first provider for what that hub holds. The rest, and all of it when a hub's
   # search does not answer, goes to the chain of local providers: the next one is used
-  # when a provider fails, never because it found nothing.
+  # when a provider fails, not when it found nothing (qmd turns to plain text by itself,
+  # see search_qmd).
   local here="" key="" p rc OWN="" FRESH="" OTHERS="" COVERED="" SEARCH_N=""
   local usage="usage: search [--here] [-n N] [--] <query>"
   while [[ $# -gt 0 ]]; do
@@ -1051,26 +1052,79 @@ qmd_scope() {
       for (i = 1; i <= n; i++) if (p[i] != "" && index(s, base p[i]) == 1) { print; next } }'
 }
 
+yo_queries() {
+  # yo_queries <query>: the query, then the same with words in their other spelling with
+  # "е" or "ё", when memory has it, one a line and at most four. To qmd the two are
+  # different letters, and people write either.
+  local w v base head rest i n; local -a words qs=("$1") more; read -ra words <<< "$1"
+  for w in "${words[@]}"; do
+    base=${w//ё/е}; [[ "$base" == *е* ]] || continue
+    more=(); head=""; rest=$base
+    [[ "$base" == "$w" ]] || more=("$base")
+    while [[ "$rest" == *е* ]]; do
+      head+=${rest%%е*}; rest=${rest#*е}
+      [[ "${head}ё$rest" == "$w" ]] || more+=("${head}ё$rest")
+      head+=е
+    done
+    for v in "${more[@]}"; do
+      grep -rqiF --include='*.md' --exclude-dir=.git -- "$v" "$HOME_DIR" 2>/dev/null || continue
+      n=${#qs[@]}
+      for (( i = 0; i < n && ${#qs[@]} < 4; i++ )); do qs+=("${qs[i]//"$w"/$v}"); done
+    done
+  done
+  printf '%s\n' "${qs[@]}" | awk '!seen[$0]++'
+}
+
+qmd_files() {
+  # qmd_files <query>: qmd's file list, "#id,score,path" a line, over all the spellings.
+  local q out all=""
+  while IFS= read -r q; do
+    out=$(qmd search "$q" -c memory-3layer --files -n 200) || return 1
+    all+="$out"$'\n'
+  done < <(yo_queries "$1")
+  printf '%s' "$all" | grep '^#' | sort -s -t, -k2,2nr | awk -F, '!seen[$1]++'
+  return 0
+}
+
+qmd_texts() {
+  # qmd_texts <n> <query>: the best n results with their text, over all the spellings.
+  local n=$1 q out all=""
+  while IFS= read -r q; do
+    out=$(qmd search "$q" -c memory-3layer -n "$n") || return 1
+    all+="$out"$'\n'
+  done < <(yo_queries "$2")
+  printf '%s' "$all" | awk -v n="$n" '
+    /^qmd:\/\// { skip = seen[$1]++; if (!skip) { c++; score[c] = 0 } }
+    c && !skip { text[c] = text[c] $0 "\n"; if ($1 == "Score:" && !score[c]) score[c] = $2 + 0 }
+    END { for (; n > 0; n--) { b = 0; for (i = 1; i <= c; i++) if (!done[i] && (!b || score[i] > score[b])) b = i
+          if (!b) exit; done[b] = 1; printf "%s", text[b] } }'
+}
+
 search_qmd() {
   # BM25 through qmd. qmd has no path filter (it silently ignores --filter), so --here and
   # what a hub's search covers filter its ranked file list. qmd before 2.9 also rewrote
   # paths, turning dots into dashes, so they are compared in that form (see qmd_form).
+  # qmd wants every word of the query. When no record has them all, plain text search gives
+  # those with at least half of the words, and says so.
   command -v qmd >/dev/null 2>&1 || return 1
-  local out cov
+  local out cov prefix here=""
   if [[ "${1:-}" == --here ]]; then
-    shift
-    local prefix
+    here=--here; shift
     prefix="qmd://memory-3layer/projects/$(project_key | qmd_form)/"
-    out=$(qmd search "$*" -c memory-3layer --files -n 200) || return 1
-    printf '%s\n' "$out" | awk -F, -v p="$prefix" '{ s = tolower($3); gsub(/\./, "-", s) } index(s, p) == 1' | head -n "${SEARCH_N:-10}"
+    out=$(qmd_files "$*") || return 1
+    out=$(printf '%s\n' "$out" | awk -F, -v p="$prefix" '{ s = tolower($3); gsub(/\./, "-", s) } index(s, p) == 1' | head -n "${SEARCH_N:-10}")
   elif [[ -n "$COVERED" || -n "${MEMORY_3LAYER_SCOPE:-}" ]]; then
-    out=$(qmd search "$*" -c memory-3layer --files -n 200) || return 1
+    out=$(qmd_files "$*") || return 1
     cov=$(printf '%s\n' "$COVERED" | sed "s#^$HOME_DIR/##" | qmd_form | sed 's#^#qmd://memory-3layer/#')
     [[ -n "$COVERED" ]] || cov=""
-    printf '%s\n' "$out" | COVERED=$cov drop_covered 3 | qmd_scope | head -n "${SEARCH_N:-10}"
+    out=$(printf '%s\n' "$out" | COVERED=$cov drop_covered 3 | qmd_scope | head -n "${SEARCH_N:-10}")
   else
-    qmd search "$*" -c memory-3layer -n "${SEARCH_N:-5}"
+    out=$(qmd_texts "${SEARCH_N:-5}" "$*") || return 1
   fi
+  if [[ -n "$out" ]]; then printf '%s\n' "$out"; return 0; fi
+  local -a words; read -ra words <<< "$*"
+  out=$(PLAIN_MIN=$(( (${#words[@]} + 1) / 2 )) search_plain $here "$@" 2>/dev/null)
+  [[ -z "$out" ]] || printf 'no record has all the words; files with the most of them first:\n%s\n' "$out"
 }
 
 search_command() {
@@ -1090,23 +1144,30 @@ search_command() {
   [[ -z "$out" ]] || printf '%s\n' "$out" | drop_covered
 }
 
+plain_patterns() {
+  # plain_patterns <query>: its words as patterns for grep -E, one a line, "е" and "ё" alike.
+  local -a words; read -ra words <<< "$1"
+  printf '%s\n' "${words[@]}" | sed -e 's/[][\\.*^$+?(){}|]/\\&/g' -e 's/ё/е/g' -e 's/Ё/е/g' -e 's/Е/е/g' -e 's/е/(е|ё)/g'
+}
+
 plain_files() {
   # plain_files <n> <a directory name to skip> <query> <paths...>: files that hold the most
-  # of the words, then the most matching lines. CORE.log repeats CORE.md and is skipped.
-  local n=$1 skip=$2 w; local -a words args=(); read -ra words <<< "$3"; shift 3
+  # of the words, then the most matching lines, leaving out those with fewer words than
+  # PLAIN_MIN. CORE.log repeats CORE.md and is skipped.
+  local n=$1 skip=$2 w; local -a words=() args=(); while IFS= read -r w; do words+=("$w"); done < <(plain_patterns "$3"); shift 3
   for w in "${words[@]}"; do args+=(-e "$w"); done
-  for w in "${words[@]}"; do grep -rilF --include='*.md' --exclude='CORE.log.*' --exclude-dir=superseded --exclude-dir=.git --exclude-dir='*.files' --exclude-dir="$skip" -- "$w" "$@" 2>/dev/null; done \
-    | drop_covered | sort | uniq -c | sort -rn | awk '{ $1 = $1 } 1' | while read -r cnt f; do
-        printf '%d\t%d\t%s\n' "$cnt" "$(grep -ciF "${args[@]}" -- "$f")" "$f"
+  for w in "${words[@]}"; do grep -rilE --include='*.md' --exclude='CORE.log.*' --exclude-dir=superseded --exclude-dir=.git --exclude-dir='*.files' --exclude-dir="$skip" -- "$w" "$@" 2>/dev/null; done \
+    | drop_covered | sort | uniq -c | sort -rn | awk -v min="${PLAIN_MIN:-1}" '$1 >= min { $1 = $1; print }' | while read -r cnt f; do
+        printf '%d\t%d\t%s\n' "$cnt" "$(grep -ciE "${args[@]}" -- "$f")" "$f"
       done | sort -t$'\t' -k1,1nr -k2,2nr | head -n "$n" | cut -f3
 }
 
 plain_lines() {
   # plain_lines <query>: for each file on stdin, its name and its first matching lines.
-  local w f; local -a words args=(); read -ra words <<< "$1"; for w in "${words[@]}"; do args+=(-e "$w"); done
+  local w f; local -a words=() args=(); while IFS= read -r w; do words+=("$w"); done < <(plain_patterns "$1"); for w in "${words[@]}"; do args+=(-e "$w"); done
   while IFS= read -r f; do
     echo "== $f"
-    grep -niF "${args[@]}" -- "$f" | head -n 3 | cut -c1-300
+    grep -niE "${args[@]}" -- "$f" | head -n 3 | cut -c1-300
   done
 }
 

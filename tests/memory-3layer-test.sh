@@ -203,6 +203,20 @@ X
 out=$(cd "$R" && PATH="$T/fake:$PATH" m search --here x)
 ok "search --here keeps this project, in either form of qmd's paths" "$out" "#a,0.9,qmd://memory-3layer/projects/github-com/o/r/CORE.md
 #c,0.7,qmd://memory-3layer/projects/github.com/o/r/_tasks/t.md"
+# A qmd that knows one word, in one spelling: "е" and "ё" are different letters to it.
+cat > "$T/fake/qmd" <<'X'
+#!/bin/sh
+case "$2" in "отчёт") printf '#a,0.9,qmd://memory-3layer/projects/github.com/o/r/CORE.md\n' ;; *) echo "No results found." ;; esac
+X
+echo "Отчёт готов, ёлка" > "$P/notes-yo.md"
+out=$(cd "$R" && PATH="$T/fake:$PATH" m search --here отчет)
+ok "search: a word written with е finds ё" "$out" "#a,0.9,qmd://memory-3layer/projects/github.com/o/r/CORE.md"
+out=$(cd "$R" && PATH="$T/fake:$PATH" m search --here отчет готов nosuchword)
+ok "search: not all the words, the most of them" "$out" "no record has all the words; files with the most of them first:
+$P/notes-yo.md"
+out=$(cd "$R" && PATH="$T/fake:$PATH" m search --here готов nosuchword othersuch)
+ok "search: fewer than half of the words is nothing" "$(has "$out" "Nothing in memory matches")" y
+rm -f "$P/notes-yo.md" "$HOME/.local/state/memory-3layer/search-misses.log"
 echo "deploy goes through Zebrafoo gate" > "$P/notes-plain.md"
 out=$(cd "$R" && PATH=/usr/bin:/bin m search zebrafoo deploy 2>/dev/null)
 ok "without qmd search still finds by plain text" "$(grep -c '^== .*/notes-plain.md$' <<< "$out")" 1
