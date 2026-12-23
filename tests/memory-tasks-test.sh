@@ -64,10 +64,12 @@ head1=$(sed -n 1p "$J/ship.md")
 has "state shows the goal first" "$(m state)" "ship [active] Ship the thing"
 echo "write tests" | m task log ship next; ok "log next" $? 0
 has "state shows next" "$(m state)" "ship [active] write tests"
-echo "admin approval" | m task log ship blocker
-has "blocker wins" "$(m state)" "ship [blocked] admin approval"
+echo "admin approval" | m task log ship blocker >/dev/null 2>&1; ok "blocker is no longer a type" $? 2
+printf '\n## %s-00b1 blocker s:sess-one\nadmin approval\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$J/ship.md"
+has "a blocker of an older journal is read as next" "$(m state)" "ship [active] admin approval"
+has "and shown as next" "$(m task show ship)" "Next: admin approval"
 echo "tag it" | m task log ship next
-has "next clears the blocker" "$(m state)" "ship [active] tag it"
+has "a later next replaces it" "$(m state)" "ship [active] tag it"
 echo "x" | m task log ship bogus >/dev/null 2>&1; ok "bad type refused" $? 2
 echo "x" | m task log nosuch note >/dev/null 2>&1; ok "unknown task refused" $? 2
 echo "Use tags: simple" | m task log ship decision
@@ -76,7 +78,7 @@ out=$(m task show ship)
 has "show: goal" "$out" "Goal: Ship the thing"
 has "show: next" "$out" "Next: tag it"
 has "show: decision" "$out" "Use tags: simple"
-hasnt "show: old blocker is gone" "$out" "Blocker"
+hasnt "show: old blocker is gone" "$out" "admin approval"
 has "show: the last note" "$out" "- 20"
 has "show: note text" "$out" ": just a note"
 echo "second note" | m task log ship note; echo "third note" | m task log ship note
@@ -264,7 +266,7 @@ m task files nosuch >/dev/null 2>&1; ok "files of an unknown task refused" $? 2
 echo x | m task close nosuch >/dev/null 2>&1; ok "close unknown refused" $? 2
 printf '' | m task close ship >/dev/null 2>&1; ok "close needs a result" $? 2
 out=$(sleep 5 | MEMORY_3LAYER_STDIN_WAIT=1 m task close ship 2>&1); ok "close does not hang on an open empty stdin" $? 2
-echo "Shipped v1" | m task close ship >/dev/null; ok "close works" $? 0
+out=$(echo "Shipped v1" | m task close ship); ok "close works" $? 0; has "close asks for what is left undone" "$out" "left undone"
 ok "journal left the active list" "$(test -e "$J/ship.md"; echo $?)" 1
 A=$(ls "$J"/archive/*/ship.md); ok "journal archived whole" "$(grep -c 'just a note' "$A")" 1
 ok "files moved with the journal" "$(cat "${A%.md}.files/rollback.sh")" "echo rollback"

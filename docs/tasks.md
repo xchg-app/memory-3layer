@@ -10,7 +10,7 @@ The split:
 
 | | Task journal | `CORE.md` |
 |---|---|---|
-| Holds | one piece of work: progress, next step, blockers | live extracts the agent wants to keep: decisions, rules, findings |
+| Holds | one piece of work: progress, next step | live extracts the agent wants to keep: decisions, rules, findings |
 | Written | only through the client, append-only | freely by the agent, rewritten when out of date |
 | Rotated | mechanically, when the task closes | by the agent, when the size warning fires |
 | Loaded | index line at start; the rest on request | the `# Brief` block at start; the rest on request |
@@ -22,7 +22,7 @@ The split:
     projects/<key>/
       CORE.md                        what is known about the project
       CORE.archive.YYYY-MM.md        parts moved out of CORE.md, search only
-      _tasks/<slug>.md               active and blocked tasks
+      _tasks/<slug>.md               active tasks
       _tasks/<slug>.files/           files the task needs beyond the session, written freely
       _tasks/archive/YYYY-MM/<slug>.md  closed tasks, complete, search only
       _tasks/archive/YYYY-MM/<slug>.files/  their files
@@ -38,11 +38,13 @@ Markdown, so a person can read it and search can index it. The header line is st
 
 The header holds a UTC time with a random suffix (the record's id; two machines can't collide), the type, and the session. The client writes all of it.
 
-Types: `open`, `note`, `decision`, `next`, `blocker`, `checkpoint`, `close`. Task state is computed from the records:
+Types: `open`, `note`, `decision`, `next`, `checkpoint`, `close`. Task state is computed from the records:
 
-- status: `done` after `close`; `blocked` if a `blocker` is the latest of `blocker` and `next`; otherwise `active`;
+- status: `done` after `close`, otherwise `active`;
 - stale: no record for `TASK_STALE_DAYS`, 7 by default;
 - next step: the latest `next`. When it is older than `TASK_NEXT_STALE_DAYS`, 3 by default, the index says so (`next 4d old`) and `task show` asks to check it: an agent that did the work and did not log it is the common case.
+
+Until 9.1.0 there was a type `blocker`, with a status `blocked`, for what a task waits for. In two months it was used 14 times, against 1,367 `next` records of which 492 began with what the task waits for: a wait is a `next`. Older journals keep such records, and they are read as `next`.
 
 ## Commands
 
@@ -87,7 +89,7 @@ Records stay in the journal. Moving the older ones out would need a rule for syn
 
 ## Closing a task
 
-`task close` needs the result and moves the journal, complete, to `_tasks/archive/`, with its files directory. Before closing, the agent moves what must outlive the task into `CORE.md`. The session context says that a task whose work is done is closed, because an agent left to itself keeps finished tasks open. There are no separate stubs: the list of closed tasks is computed from the archive's `close` records, so nothing else grows.
+`task close` needs the result and moves the journal, complete, to `_tasks/archive/`, with its files directory. Before closing, the agent moves what must outlive the task into `CORE.md`. The session context says that a task whose work is done is closed, because an agent left to itself keeps finished tasks open. The answer to `close` says that what the result names as undone is shown to no later session, and belongs in `CORE.md` or in a task: of 15 such leftovers checked in closed tasks, six were found nowhere else. There are no separate stubs: the list of closed tasks is computed from the archive's `close` records, so nothing else grows.
 
 The first line of the result is what a later session sees of the task: the list of closed tasks shows the day, the name and that line. So `close` refuses a first line over 160 characters (`TASK_CLOSED_CHARS`), and asks for one sentence on what now exists or is known. The list holds every closed task, newest first, up to 3 KB (`TASK_CLOSED_BYTES`); the older ones are counted. It used to be the last five names, and an agent that saw only names did not look into memory: it told the user nothing had been done. Under the list the context says that memory holds more than is shown, and to search before answering that something was not done or is not known.
 
@@ -97,7 +99,7 @@ Injected, so it can't be skipped:
 
     Project: github.com/owner/repo
     Active tasks:
-      release-v7.1 [blocked] waiting for the admin's approval
+      release-v7.1 [active] wait for the admin's approval
       docs-rewrite [active] commit the README
       search-rework [stale, 12d]
     Closed tasks, newest first (task show <name> gives the journal):
@@ -112,7 +114,7 @@ Not every session needs a task: work finished and committed within one is held b
 
 After a compaction, and when a session is resumed, the state of the task bound to this session comes first. An unbound session picks a task with `task resume`, or opens one.
 
-Claude Code gives an agent a hook's context whole only up to 10,000 characters. A longer one is saved to a file, and the agent gets the path and the first 2,000 characters, with no request to read the rest. On one machine the context was over the limit at 106 of 120 compactions, 87 of 110 resumes and 79 of 166 starts, and the file was read after 2, 0 and 20 of them: the brief and the task's state, which stood last, mostly did not arrive. The limit is counted for each hook, so the context has three parts, each from a hook of its own and each kept within `CONTEXT_CHARS` (9500, `0` for no limit): `context --part identity` is the profile, `context --part task` is the state of the task the session works on (nothing for a session with none), `context --part project` is the rest. The task had shared the project part until 9.0.0, and on resumes and compactions the two cut each other: a brief near its limit and a task with a checkpoint did not fit together. In the project part the rules and notes are counted first, and the rest is given out in order: the active tasks, the brief, the closed tasks. What does not fit is cut at a line end and names the command that prints the rest. A task's state loses its older notes and decisions first, then the end of its checkpoint; `next` and the blocker stay. Without `--part` the context is one text with the task's state in it and nothing is cut, which is what Qwen Code and Codex get: their limit is not known.
+Claude Code gives an agent a hook's context whole only up to 10,000 characters. A longer one is saved to a file, and the agent gets the path and the first 2,000 characters, with no request to read the rest. On one machine the context was over the limit at 106 of 120 compactions, 87 of 110 resumes and 79 of 166 starts, and the file was read after 2, 0 and 20 of them: the brief and the task's state, which stood last, mostly did not arrive. The limit is counted for each hook, so the context has three parts, each from a hook of its own and each kept within `CONTEXT_CHARS` (9500, `0` for no limit): `context --part identity` is the profile, `context --part task` is the state of the task the session works on (nothing for a session with none), `context --part project` is the rest. The task had shared the project part until 9.0.0, and on resumes and compactions the two cut each other: a brief near its limit and a task with a checkpoint did not fit together. In the project part the rules and notes are counted first, and the rest is given out in order: the active tasks, the brief, the closed tasks. What does not fit is cut at a line end and names the command that prints the rest. A task's state loses its older notes and decisions first, then the end of its checkpoint; `next` stays. Without `--part` the context is one text with the task's state in it and nothing is cut, which is what Qwen Code and Codex get: their limit is not known.
 
 `# Brief` runs from that heading to the next first-level heading. It is limited to `CORE_BRIEF_CHARS`, 3500 characters by default: characters, so a brief in Russian gets the room one in English does (the 5000 bytes of 8.0 held about 2,700 Russian characters). Past the limit the brief is fitted by whole items, an item being a line with the indented lines under it: items are kept from the top while they fit, as the most important go first, and a line written at the user's word is kept wherever it stands. The lines left out are named, and `core brief --all` prints the brief whole. If there is no brief, the agent is asked to read the file.
 

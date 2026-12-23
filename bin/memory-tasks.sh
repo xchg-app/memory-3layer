@@ -44,6 +44,7 @@ SESSION="${CLAUDE_CODE_SESSION_ID:-}"
 # No {n} intervals: mawk doesn't take them everywhere.
 # After the session a header may carry more name:value fields (r: and b:, the code revision
 # and branch). A reader takes any of them, so a newer client can add one.
+# blocker is read as a next: journals from before 9.1.0 have it, nothing writes it now.
 HEADER='^## [0-9-]+T[0-9:]+Z-[0-9a-f]+ (open|note|decision|next|blocker|checkpoint|close) s:[^ ]+( [a-z]+:[^ ]+)*$'
 
 die() { printf 'memory-3layer: %s\n' "$*" >&2; exit 2; }
@@ -168,16 +169,15 @@ need_active() {
 # --- reading ------------------------------------------------------------------
 
 summary() {
-  # status <TAB> last time <TAB> goal <TAB> next <TAB> blocker <TAB> time of the next or blocker: first lines only.
+  # status <TAB> last time <TAB> goal <TAB> next <TAB> time of the next: first lines only.
   awk -v h="$HEADER" '
-    $0 ~ h { t = $3; last = $2; want = 1; if (t == "next" || t == "blocker") { kind = t; nt = $2 }; if (t == "close") closed = 1; next }
+    $0 ~ h { t = $3; if (t == "blocker") t = "next"; last = $2; want = 1; if (t == "next") nt = $2; if (t == "close") closed = 1; next }
     want && NF {
-      if (t == "open") goal = $0; else if (t == "next") nx = $0; else if (t == "blocker") bl = $0
+      if (t == "open") goal = $0; else if (t == "next") nx = $0
       want = 0
     }
     END {
-      s = closed ? "done" : (kind == "blocker" ? "blocked" : "active")
-      printf "%s\t%s\t%s\t%s\t%s\t%s\n", s, last, goal, nx, bl, nt
+      printf "%s\t%s\t%s\t%s\t%s\n", closed ? "done" : "active", last, goal, nx, nt
     }' "$1"
 }
 
@@ -222,10 +222,10 @@ age_days() {
 
 index_line() {
   # One line for a task: the index is for choosing, and `task show` has the whole text.
-  local f=$1 slug status last goal nx bl nt text days
+  local f=$1 slug status last goal nx nt text days
   slug=${f##*/}; slug=${slug%.md}
-  IFS=$'\x1f' read -r status last goal nx bl nt < <(summary "$f" | tr '\t' '\037')
-  text=$nx; [[ "$status" == blocked ]] && text=$bl; [[ -n "$text" ]] || text=$goal
+  IFS=$'\x1f' read -r status last goal nx nt < <(summary "$f" | tr '\t' '\037')
+  text=$nx; [[ -n "$text" ]] || text=$goal
   # A next that tells what was done first: the index shows the step itself.
   [[ "$text" == "$nx" ]] && text=$(step_of "$text")
   [[ ${#text} -le 100 ]] || text="${text:0:100}..."
@@ -320,7 +320,7 @@ show() {
   # The state of a task: everything an agent needs to continue, the last notes, and no older history.
   # A checkpoint stands for the records before it, so only later decisions and notes are listed.
   local slug=$1 f status nt days=0; f=$2
-  IFS=$'\x1f' read -r status _ _ _ _ nt < <(summary "$f" | tr '\t' '\037')
+  IFS=$'\x1f' read -r status _ _ _ nt < <(summary "$f" | tr '\t' '\037')
   [[ "$status" == done || -z "$nt" ]] || days=$(age_days "$nt")
   printf 'Task %s [%s]\n' "$slug" "$status"
   awk -v h="$HEADER" -v keep="$SHOW_NOTES" -v cap="$SHOW_NOTE_CHARS" -v keepd="$SHOW_DECISIONS" -v days="$days" -v limit="$NEXT_STALE_DAYS" -v cpcap="${SHOW_CP_CHARS:-0}" -v slug="$slug" '
@@ -341,14 +341,14 @@ show() {
     }
     $0 ~ h {
       t = $3; n++
-      if (t == "next") nx = ""; else if (t == "blocker") bl = ""
+      if (t == "blocker") t = "next"
+      if (t == "next") nx = ""
       # A record of the pre-compaction hook is not one of the notes of the agent: the latest is
       # shown apart, and a checkpoint written after it stands for it too.
       if (t == "note" && $0 ~ / by:hook( |$)/) { t = "hooknote"; hn = ""; hnd = substr($2, 1, 10) }
       if (t == "checkpoint") { settle(); cp = ""; cpd = substr($2, 1, 10); mkd = nd; mkn = nn; hn = ""; hnd = "" }
       if (t == "decision") { nd++; dec[nd] = "- " substr($2, 1, 10) ": " }
       if (t == "note") { nn++; note[nn] = "- " substr($2, 1, 10) ": " }
-      if (t == "blocker") kind = t; else if (t == "next") kind = t
       fresh = 1; next
     }
     {
@@ -356,7 +356,6 @@ show() {
       line = fresh ? $0 : "\n" $0; fresh = 0
       if (t == "open") goal = goal line
       else if (t == "next") nx = nx line
-      else if (t == "blocker") bl = bl line
       else if (t == "decision") dec[nd] = dec[nd] line
       else if (t == "note") note[nn] = note[nn] line
       else if (t == "hooknote") hn = hn line
@@ -364,7 +363,7 @@ show() {
       else if (t == "close") res = res line
     }
     END {
-      sub(/\n+$/, "", goal); sub(/\n+$/, "", nx); sub(/\n+$/, "", bl); sub(/\n+$/, "", res)
+      sub(/\n+$/, "", goal); sub(/\n+$/, "", nx); sub(/\n+$/, "", res)
       settle(); sub(/\n+$/, "", st); sub(/\n+$/, "", late)
       since = std == "" ? "" : " since the checkpoint"
       nd -= offd; nn -= offn
@@ -372,7 +371,6 @@ show() {
       if (cpcap > 0 && length(st) > cpcap) st = head(st, cpcap) "\n(the checkpoint is cut here to fit the session context: memory-3layer task show " slug " gives it whole)"
       if (std != "") print "Checkpoint " std ":\n" st
       if (lated != "") print "Checkpoint " lated ", much smaller, so the one above is kept" (nlate > 1 ? " (" nlate - 1 " more like it are in --log)" : "") ":\n" late
-      if (kind == "blocker" && bl != "") print "Blocker: " bl
       if (nx != "") print "Next: " nx
       if (days >= limit) print "(next is " days "d old: check it against what was done before continuing)"
       if (nd > 0 && keepd > 0) {
@@ -425,8 +423,8 @@ cmd_open() {
 }
 
 cmd_log() {
-  [[ $# -eq 2 ]] || die "usage: task log <name> <note|decision|next|blocker|checkpoint>, the text on stdin"
-  case "$2" in note|decision|next|blocker|checkpoint) ;; *) die "bad record type '$2': note, decision, next, blocker or checkpoint" ;; esac
+  [[ $# -eq 2 ]] || die "usage: task log <name> <note|decision|next|checkpoint>, the text on stdin"
+  case "$2" in note|decision|next|checkpoint) ;; *) die "bad record type '$2': note, decision, next (also for what the task waits for) or checkpoint. Nothing was logged" ;; esac
   valid_slug "$1"
   local f; f=$(need_active "$1") || exit 2
   read_body "the record" "task log $1 $2"
@@ -500,6 +498,8 @@ cmd_close() {
   [[ -e "$dest" ]] && dest="${dest%.md}.$(date -u +%Y-%m-%dT%H-%M-%SZ).md"
   with_lock "$f" close_locked "$f" "$dest" || die "cannot archive $f"
   printf 'closed %s -> %s\n' "$1" "${dest#"$PD"/}"
+  # Told here, while the agent still knows what it left: a rule read at the start is far behind.
+  echo "If the result names anything left undone, no later session is shown it: put it in CORE.md, or open a task for it."
 }
 
 redact_locked() {
@@ -599,7 +599,7 @@ core_notes() {
 task_state() {
   # task_state <slug> <limit>: the state of the session's task in at most <limit>
   # characters, 0 for no limit. Whole when it fits, then with fewer of the last records,
-  # then with the checkpoint cut: next and the blocker are never the part that goes.
+  # then with the checkpoint cut: next is never the part that goes.
   local slug=$1 limit=$2 f t base
   f=$(active_file "$slug")
   t=$(show "$slug" "$f"); chars "$t"

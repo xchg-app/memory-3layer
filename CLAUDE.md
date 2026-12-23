@@ -41,7 +41,7 @@ A repository may still carry a `CLAUDE.md` or `.claude-docs/`, and the harness l
 |---|---|
 | A pitfall, a decision, a rule or a fact about the project that can't be seen from the code | `CORE.md` |
 | The same, when the user asked to remember it | `CORE.md`, as a line ending in `[user YYYY-MM-DD]` |
-| What is in flight: progress, the next step, a blocker | the task's journal |
+| What is in flight: progress, the next step | the task's journal |
 | Scripts, exports, a rollback a task needs beyond this session | the directory `memory-3layer task files <name>` prints |
 | Who the user is, a hard preference, access that holds across projects | `IDENTITY.md`, at the user's word |
 | A secret | nowhere in memory: `secret://<name>` only |
@@ -51,7 +51,7 @@ Nothing about a project goes into the repository's `CLAUDE.md` or `.claude-docs/
 ## Rules
 
 1. **L0 is small.** `IDENTITY.md` holds identity, role, hard preferences and env-wide access, at most 25 lines, never anything about one project. It changes only at the user's word.
-2. **Tasks.** Work with more than one step, or that can outlive this session, is a task: `memory-3layer task open <name>`, goal on stdin. Work finished and committed within one session needs none; a change outside the repository (a server, an external service, an account) always is one. Text goes in as a quoted heredoc (`<<'EOF'`): in `echo "..."` the shell changes it. Keep its next step current with `task log <name> next`; `note`, `decision` and `blocker` work the same way. `note` is what was done and learned, `decision` a choice and why, `next` only the step ahead. Read a task you continue with `task show <name>`. A blocker holds until the next `next`. Before opening a task, look at the active ones: work that continues one is logged to it, and a session that moves to other work moves to that work's task.
+2. **Tasks.** Work with more than one step, or that can outlive this session, is a task: `memory-3layer task open <name>`, goal on stdin. Work finished and committed within one session needs none; a change outside the repository (a server, an external service, an account) always is one. Text goes in as a quoted heredoc (`<<'EOF'`): in `echo "..."` the shell changes it. Keep its next step current with `task log <name> next`; `note` and `decision` work the same way. `note` is what was done and learned, `decision` a choice and why, `next` only the step ahead, or what the task waits for. Read a task you continue with `task show <name>`. Before opening a task, look at the active ones: work that continues one is logged to it, and a session that moves to other work moves to that work's task.
 3. **Checkpoint.** A long task doesn't reach `close`, and `task show` gives only its last records. Write one with `task log <name> checkpoint` when the client says it is due (40 KB logged since the last one), and when the task is handed over (the session is ending, a stage is done): the state of the whole task for an agent that sees nothing else — what is built and how it works, the decisions in force, how to check it, what is open. It then stands for the older records in `task show`. Move what must outlive the task into `CORE.md` at the same time.
 4. **Files.** Scripts, exports or a rollback the task needs beyond this session go into the directory `task files <name>` prints, never into the scratchpad or next to the journal by hand.
 5. **Journals are append-only**, written only through the client. A mistake is corrected with a new record. `task redact` is for a secret that got through.

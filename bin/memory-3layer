@@ -443,7 +443,7 @@ Client: $SELF_DIR/memory-3layer. Rules: the protocol skill, or the repo entry (C
 
 Work with more than one step, or that can outlive this session, is a task. Work finished and committed within the session needs none; a change outside the repository (a server, an external service, an account) always is one:
   memory-3layer task open <name> | task show <name> [--log|--brief] | task list
-  memory-3layer task log <name> note|decision|next|blocker|checkpoint | task files <name> | task close <name>
+  memory-3layer task log <name> note|decision|next|checkpoint | task files <name> | task close <name>
 The text goes on stdin as a quoted heredoc. In echo "..." the shell runs \`...\` and expands \$, and the record is saved changed:
   memory-3layer task log <name> note <<'EOF'
   <text>

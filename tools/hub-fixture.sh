@@ -58,7 +58,7 @@ as alice "$A" a1 task log mongo-move note <<< 'The legacy index is a TTL index. 
 as alice "$A" a1 task log mongo-move next <<< 'Create the index on the new cluster and run the dump.' >/dev/null
 printf 'mongodump --db app --collection events\n' > "$(as alice "$A" a1 task files mongo-move)/dump.sh"
 as alice "$A" a2 task open api-docs <<< 'Bring the API reference in line with version 3.' >/dev/null
-as alice "$A" a2 task log api-docs blocker <<< 'Waiting for the list of removed endpoints.' >/dev/null
+as alice "$A" a2 task log api-docs next <<< 'Waiting for the list of removed endpoints.' >/dev/null
 as alice "$A" a3 task open rate-limit <<< 'Add a rate limit to the public search endpoint.' >/dev/null
 as alice "$A" a3 task close rate-limit <<< 'Done: 60 requests a minute per token, 429 with Retry-After.' >/dev/null
 core alice gitlab.example.com/group/sub/tools
