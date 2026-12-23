@@ -29,6 +29,9 @@ HOOK_LOG_BYTES=${HOOK_LOG_BYTES:-1000000}
 _env_home="${MEMORY_3LAYER_HOME:-}"
 # shellcheck disable=SC1090
 [[ -f "$CONFIG_FILE" ]] && source "$CONFIG_FILE" 2>/dev/null
+# Files of projects without code, one git repository per space.
+FILES_DIR="${MEMORY_3LAYER_FILES:-$HOME/xchg/files}"
+export MEMORY_3LAYER_FILES="$FILES_DIR"
 # The environment beats the config file, the config file beats the default.
 HOME_DIR="${_env_home:-${MEMORY_3LAYER_HOME:-$DATA_ROOT/memory-3layer}}"
 SECRETS_DIR="${MEMORY_3LAYER_SECRETS:-$DATA_ROOT/memory-3layer-secrets}"
@@ -163,6 +166,9 @@ project_key() {
   # A repository cloned into an area's files has a memory of its own.
   if key=$(stored_key "$dir") && { [[ $is_git -eq 0 ]] || ! stored_key "$root" >/dev/null; }; then
     printf '%s' "$key"; return 0
+  fi
+  if [[ $is_git -eq 1 ]] && key=$(files_key "$dir"); then
+    follow_redirect "$key"; return
   fi
   if key=$(pinned_key "$root" "$is_git"); then
     printf '%s' "$key"; return 0
@@ -599,6 +605,9 @@ Project: $(project_key)"
   tail+=$'\n'$(core_rules "$pd")
   if compgen -G "$pd/imported/*/*.md" >/dev/null; then
     tail+=$'\n\n'"Notes imported from a harness are in $pd/imported/. They are not reviewed: read them when relevant, verify them, and move what still holds into CORE.md."
+  fi
+  if files_key "$FILES_DIR/$(project_key)" >/dev/null; then
+    tail+=$'\n\n'"The files of this project are in $FILES_DIR/$(project_key)/. Sync commits them by itself; what the agent knows goes into memory, not there."
   fi
   tail+=$(sync_notes "$pd")
   if [[ "$part" == project && "$CONTEXT_CHARS" =~ ^[1-9][0-9]*$ ]]; then
@@ -1085,6 +1094,7 @@ cmd_pin() {
   local key=$1 dir=${2:-$PWD} root old exclude res
   valid_key "$key" || die "bad key '$key'"
   root=$(project_root "$dir")
+  ! files_key "$dir" >/dev/null || die "$dir is a project's directory of files, its key is its path"
   ! stored_key "$root" >/dev/null || die "$root is memory itself, its key is its path. To change it: memory-3layer rekey <old key> <new key>"
   old=$(project_key "$root")
   printf '%s\n' "$key" > "$root/$PIN_FILE" || die "cannot write $root/$PIN_FILE"
@@ -1100,56 +1110,114 @@ cmd_pin() {
   printf 'pinned %s to %s: %s\n' "$root" "$key" "$res"
 }
 
-cmd_area() {
-  # area new <name> [--hub <space or address>]: memory for something that is no repository.
-  # Its key is <space>/<name>, and the space is the hub's: the one its README names, or the
-  # hub's own address.
-  local usage="usage: area new <name> [--hub <space or address>]" name="" hub="" addr space key conf dir f
+pick_space() {
+  # pick_space <space, hub address or nothing>: sets ADDR and SPACE to the one connected
+  # memory hub that fits. The space is what its README names, or its own address.
+  local hub=$1 addr space f
   local -a found=()
-  [[ "${1:-}" == new ]] || die "$usage"
-  shift
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --hub) [[ $# -ge 2 ]] || die "$usage"; hub=$2; shift ;;
-      -*) die "$usage" ;;
-      *) [[ -z "$name" ]] || die "$usage"; name=$1 ;;
-    esac
-    shift
-  done
-  [[ "$name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "an area's name is lowercase letters, digits and -: '$name'"
   while IFS=$'\t' read -r addr space; do
     [[ "$space" != - ]] || space=$(normalize_remote "$addr") || space=""
     [[ -z "$hub" || "$hub" == "$addr" || "$hub" == "$space" ]] && found+=("$addr"$'\t'"$space")
   done < <(sync_cmd spaces)
   [[ ${#found[@]} -gt 0 ]] || die "no memory hub ${hub:+$hub }is connected and synced here: memory-3layer hub add, then memory-3layer sync"
   if [[ ${#found[@]} -gt 1 ]]; then
-    printf 'memory-3layer: several hubs. Ask the user which one the area belongs to, and name it with --hub:\n' >&2
+    printf 'memory-3layer: several hubs. Ask the user which one it belongs to, and name it with --hub:\n' >&2
     for f in "${found[@]}"; do space=${f#*$'\t'}; printf '  %s\n' "${space:-${f%%$'\t'*}}" >&2; done
     exit 2
   fi
-  addr=${found[0]%%$'\t'*}; space=${found[0]#*$'\t'}; key="$space/$name"
-  [[ -n "$space" ]] && valid_key "$key" || die "the hub $addr names no space. Set it in the hub: memory-3layer hub upgrade <clone dir> --space <host>/<name>"
+  ADDR=${found[0]%%$'\t'*}; SPACE=${found[0]#*$'\t'}
+  [[ -n "$SPACE" ]] && valid_key "$SPACE/x" || die "the hub $ADDR names no space. Set it in the hub: memory-3layer hub upgrade <clone dir> --space <host>/<name>"
+}
+
+space_repo() {
+  # space_repo <space>: its directory of files, made a git repository when it is none yet.
+  local dir="$FILES_DIR/$1" has
+  mkdir -p "$dir" || die "cannot create $dir"
+  if [[ -e "$dir/.git" ]]; then
+    has=$(git -C "$dir" config --local --get memory-3layer.space)
+    [[ "$has" == "$1" ]] || die "$dir is a git repository of something else"
+  else
+    git init -q "$dir" && git -C "$dir" symbolic-ref HEAD refs/heads/main && git -C "$dir" config memory-3layer.space "$1" || die "cannot make a repository in $dir"
+  fi
+}
+
+files_key() {
+  # files_key <dir>: the key of the project without code the directory belongs to: the
+  # first directory in the files repository of its space.
+  local space rel
+  space=$(git -C "$1" config --local --get memory-3layer.space 2>/dev/null) && [[ -n "$space" ]] || return 1
+  rel=$(git -C "$1" rev-parse --show-prefix 2>/dev/null); rel=${rel%%/*}
+  [[ -n "$rel" ]] && valid_key "$space/$rel" && printf '%s/%s' "$space" "$rel"
+}
+
+cmd_project() {
+  # project new <name> [--hub <space or address>]: a project that is no repository of code:
+  # a directory for its files and memory in a hub, under the key <space>/<name>. What is
+  # there already is left alone, so it also makes the directory on another machine.
+  # project sync <git address>|off [--hub ...]: where the files of a space are sent.
+  local usage="usage: project new <name> | sync <git address>|off, [--hub <space or address>]" sub=${1:-} arg="" hub="" key conf dir files f ADDR SPACE
+  [[ "$sub" == new || "$sub" == sync ]] || die "$usage"
+  shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --hub) [[ $# -ge 2 ]] || die "$usage"; hub=$2; shift ;;
+      -*) die "$usage" ;;
+      *) [[ -z "$arg" ]] || die "$usage"; arg=$1 ;;
+    esac
+    shift
+  done
+  [[ -n "$arg" ]] || die "$usage"
+  if [[ "$sub" == sync ]]; then
+    [[ ! "$arg" =~ ://[^/@:]+:[^/@]+@ ]] || die "the address has a password in it: use an ssh key, or [storage <address>] in storage.conf (docs/sync.md)"
+    pick_space "$hub"
+    dir="$FILES_DIR/$SPACE"
+    if [[ "$arg" == off ]]; then
+      [[ -e "$dir/.git" ]] || die "$dir is not there"
+      git -C "$dir" remote remove origin 2>/dev/null
+      printf 'the files of %s stay on this machine: %s\n' "$SPACE" "$dir"; return 0
+    fi
+    space_repo "$SPACE"
+    git -C "$dir" remote remove origin 2>/dev/null
+    git -C "$dir" remote add origin "$arg" || die "cannot set the address"
+    printf 'the files of %s in %s go to %s from the next sync on\n' "$SPACE" "$dir" "$arg"
+    return 0
+  fi
+  [[ "$arg" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "a project's name is lowercase letters, digits and -: '$arg'"
+  pick_space "$hub"; key="$SPACE/$arg"
   in_scope "$key" || die "$key is outside this session's MEMORY_3LAYER_SCOPE"
   [[ "$(follow_redirect "$key")" == "$key" ]] || die "$key was moved to $(follow_redirect "$key")"
-  dir=$(own_dir "$key")
-  [[ ! -e "$dir" ]] || die "$key is there already: $dir"
-  # A rule of its own, so that the area never follows a default into another storage.
-  conf="$(dirname "$CONFIG_FILE")/storage.conf"
-  if ! grep -qxF "[project $key]" "$conf" 2>/dev/null; then
-    printf '\n[project %s]\ndefault = %s\n' "$key" "$addr" >> "$conf" || die "cannot write $conf"
-  fi
-  [[ "$(sync_cmd route "$key" | awk '$1 == "session" { print $2 }')" == "$addr" ]] || die "$conf has another rule for $key: fix it there first"
-  mkdir -p "$dir/_files" || die "cannot create $dir"
-  [[ -s "$HOME_DIR/.me" ]] || printf '%s\n' "$ME" > "$HOME_DIR/.me"
-  cat > "$dir/CORE.md" <<EOF
+  dir=$(own_dir "$key"); files="$FILES_DIR/$key"
+  if [[ ! -f "$dir/CORE.md" ]]; then
+    # A rule of its own, so that the project never follows a default into another storage.
+    conf="$(dirname "$CONFIG_FILE")/storage.conf"
+    if ! grep -qxF "[project $key]" "$conf" 2>/dev/null; then
+      printf '\n[project %s]\ndefault = %s\n' "$key" "$ADDR" >> "$conf" || die "cannot write $conf"
+    fi
+    sync_cmd route "$key" | grep -v '^identity' | grep -qF "$ADDR" || die "$conf has another rule for $key: fix it there first"
+    mkdir -p "$dir" || die "cannot create $dir"
+    [[ -s "$HOME_DIR/.me" ]] || printf '%s\n' "$ME" > "$HOME_DIR/.me"
+    cat > "$dir/CORE.md" <<EOF
 ---
 last_updated: $(date -u +%Y-%m-%dT%H:%M:%SZ)
 ---
 
 # Brief
-- Area "$name", not set up yet. Ask the user and write here: what it answers for, what the agent does by itself, what it asks about first.
+- Project "$arg", not set up yet. Ask the user and write here: what it answers for, what the agent does by itself, what it asks about first.
 EOF
-  printf '%s\n  kept in %s\n  open sessions in %s\n' "$key" "$addr" "$dir"
+  fi
+  space_repo "$SPACE"; mkdir -p "$files" || die "cannot create $files"
+  if [[ -d "$dir/_files" ]]; then
+    # Where version 9.2 kept them.
+    for f in "$dir"/_files/* "$dir"/_files/.[!.]*; do
+      [[ -e "$f" ]] || continue
+      [[ ! -e "$files/${f##*/}" ]] || { printf 'memory-3layer: left in %s, there is another one in %s: %s\n' "$dir/_files" "$files" "${f##*/}" >&2; continue; }
+      mv "$f" "$files/" || die "cannot move $f"
+      printf 'moved from _files: %s\n' "${f##*/}"
+    done
+    rmdir "$dir/_files" 2>/dev/null
+    ! grep -qF _files/ "$dir/CORE.md" || printf 'CORE.md still names _files/: the files are in %s now, correct it\n' "$files"
+  fi
+  printf '%s\n  files, open sessions here: %s\n  memory: %s, kept in %s\n' "$key" "$files" "$dir" "$ADDR"
 }
 
 cmd_unpin() {
@@ -1594,7 +1662,9 @@ memory-3layer — agent memory that belongs to no harness
   import <harness> [--apply]                    copy a harness's own memory here; plan only by default
   pin <key> [dir] / unpin [dir]                 fix a project's key, or go back to remote, then path
   rekey <old key> <new key>                     move memory after a remote changed
-  area new <name> [--hub <space>]               memory for something that is no repository
+  project new <name> [--hub <space>]            a project without code: a directory for files, and memory
+  project sync <git address>|off [--hub <space>]
+                                                send the files of a space's projects there, or keep them here
   projects                                      keys that have memory
   assign <old folder> <key>                     give an unattributed folder its project
   search [--here] [-n N] <query>                search own memory, and other members' in a hub
@@ -1659,7 +1729,8 @@ case "$cmd" in
   import) cmd_import "$@" ;;
   pin) cmd_pin "$@" ;;
   unpin) cmd_unpin "$@" ;;
-  area) cmd_area "$@" ;;
+  project) cmd_project "$@" ;;
+  area) die "an area made this way is a project now: memory-3layer project new <name>" ;;
   rekey) cmd_rekey "$@" ;;
   projects) cmd_projects ;;
   assign) cmd_assign "$@" ;;

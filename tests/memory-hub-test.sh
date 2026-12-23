@@ -234,12 +234,12 @@ git -C "$T/areaclone" push -q origin main
 ok "area: the hub names its space, and an upgrade keeps it" "$(git -C "$AH" show main:README.md | grep -c '^space: hub.example/alice$')" 1
 mkdir -p "$T/ar1" "$T/ar2" "$T/ar3"
 for m in ar1 ar2; do on $m sync init "$(bare "other-$m")" >/dev/null; on $m hub add mine "$AH" --login alice >/dev/null; done
-on ar1 area new culture >/dev/null 2>&1; ok "area: a hub never synced is not guessed at" $? 2
+on ar1 project new culture >/dev/null 2>&1; ok "area: a hub never synced is not guessed at" $? 2
 on ar1 sync --quiet; on ar2 sync --quiet
 AK=projects/hub.example/alice/culture; 
-on ar1 area new culture >/dev/null; ok "area: created" "$?:$(exists ar1 "$AK/CORE.md")" 0:0
+on ar1 project new culture >/dev/null; ok "area: created" "$?:$(exists ar1 "$AK/CORE.md")" 0:0
 AD="$(at ar1 "$AK")"
-on ar1 area new culture >/dev/null 2>&1; ok "area: not created twice" $? 2
+echo mine >> "$AD/CORE.md"; on ar1 project new culture >/dev/null; ok "area: a second time changes nothing" "$?:$(tail -1 "$AD/CORE.md")" 0:mine
 mkdir -p "$AD/_files/films"; echo "Stalker" > "$AD/_files/films/seen.md"; head -c 1100000 /dev/zero | tr '\0' a > "$AD/_files/big.txt"
 ok "area: a session in its directory has its key" "$(cd "$AD/_files/films" && on ar1 key)" hub.example/alice/culture
 git init -q "$AD/_files/repo"; git -C "$AD/_files/repo" remote add origin git@github.com:o/inner.git
@@ -254,8 +254,8 @@ ok "area: nothing of it in the default storage" "$(git -C "$T/other-ar1.git" log
 rm "$AD/_files/films/seen.md"; on ar1 sync --quiet 2>/dev/null; on ar2 sync --quiet
 ok "area: a deleted file goes on the other machine too" "$(exists ar2 "$AK/_files/films/seen.md")" 1
 on ar1 hub add second "$HB" --login alice >/dev/null; on ar1 sync --quiet 2>/dev/null
-on ar1 area new books >/dev/null 2>&1; ok "area: several hubs, the user is asked" "$?:$(find "$(data ar1)" -name books | wc -l | tr -d ' ')" 2:0
-on ar1 area new books --hub hub.example/alice >/dev/null; ok "area: --hub names one" "$(exists ar1 projects/hub.example/alice/books/CORE.md)" 0
+on ar1 project new books >/dev/null 2>&1; ok "area: several hubs, the user is asked" "$?:$(find "$(data ar1)" -name books | wc -l | tr -d ' ')" 2:0
+on ar1 project new books --hub hub.example/alice >/dev/null; ok "area: --hub names one" "$(exists ar1 projects/hub.example/alice/books/CORE.md)" 0
 mkdir -p "$T/hn/.config/memory-3layer"; printf '[storage %s]\nlogin = alice\npassword = secret://hub-memory\n' "$AH" > "$(conf hn)"
 on hn hub add memory "$HB" --login alice >/dev/null 2>&1; ok "hub: a name that holds another hub's token is not taken over" "$?:$(grep -c '^\[storage' "$(conf hn)")" 1:1
 

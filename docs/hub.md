@@ -40,7 +40,7 @@ So connecting a hub, or leaving one, moves no local file.
 
 A key has a variable number of segments, so a namespace directory is marked with `@`: in a path under `projects/`, the key ends before the first segment that starts with `@`.
 
-**Area.** What is no repository (books and films, a household, a topic several projects share) has a key too: `<space>/<name>`, where the name is lowercase letters, digits and `-`. The space is what the hub's README names, or, when it names none, the hub's own address read like a remote. So `xchg.app/alice/culture` is the area `culture` in the hub of the space `xchg.app/alice`, and `gitlab.example.com/alice/memory/culture` is one in a hub on plain git hosting. An area is a project in every other respect, and it moves to another hub with `rekey`. A service that names spaces keeps them free of its own addresses, so that an area and a repository never share a key.
+**Project without code.** Books and films, a household: such a project has a key too, `<space>/<name>`, where the name is lowercase letters, digits and `-`. The space is what the hub's README names, or, when it names none, the hub's own address read like a remote. So `xchg.app/alice/culture` is the project `culture` in the hub of the space `xchg.app/alice`, and `gitlab.example.com/alice/memory/culture` is one in a hub on plain git hosting. In a hub it is a project like any other, and it moves to another with `rekey`. Its files are not in the hub (`docs/sync.md`). A service that names spaces keeps them free of its own addresses, so that such a project and a repository never share a key.
 
 A key of the form `local/<path>` belongs to one machine. The client does not send such a project to a hub that has other members.
 
@@ -58,7 +58,7 @@ A key of the form `local/<path>` belongs to one machine. The client does not sen
       _tasks/<slug>.md                    open task journals
       _tasks/<slug>.files/                files a task needs beyond a session
       _tasks/archive/YYYY-MM/<slug>.md    closed journals, with their .files/
-      _files/                             other files the member keeps with the project or area
+      _files/                             files kept with a project by clients of 9.2 to 11.0
       _secrets/<name>.gpg                 the project's secrets, encrypted on the client
     identity/@<login>/_secrets/<name>.gpg the member's own secrets, the same way
 

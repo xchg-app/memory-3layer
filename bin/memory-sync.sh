@@ -39,6 +39,10 @@ ROUTING_CONF="$DATA/routing.conf"
 # Whose memory this is: on disk every file lies under its author's @<name>.
 ME="${MEMORY_3LAYER_ME:?}"
 STORES="$STATE/storages"
+# Files of projects without code: one git repository per space.
+FILES="${MEMORY_3LAYER_FILES:-$HOME/xchg/files}"
+# A file over this size is not committed there: git hostings refuse it, and history keeps it.
+FILES_BYTES=${MEMORY_3LAYER_FILES_BYTES:-50000000}
 SECRETS="${MEMORY_3LAYER_SECRETS:-${XDG_DATA_HOME:-$HOME/.local/share}/memory-3layer-secrets}"
 HOST=$(hostname -s 2>/dev/null || echo unknown)
 
@@ -1572,17 +1576,109 @@ sync_store() {
   return 0
 }
 
+# --- files of projects without code -------------------------------------------
+
+file_repos() {
+  # Their repositories: <FILES>/<space>/, marked by `project new`.
+  local r
+  [[ -d "$FILES" ]] || return 0
+  find "$FILES" -mindepth 2 -maxdepth 6 -type d -name .git -prune | sort | while IFS= read -r r; do
+    [[ -z "$(git -C "${r%/.git}" config --local --get memory-3layer.space 2>/dev/null)" ]] || printf '%s\n' "${r%/.git}"
+  done
+}
+
+files_state() {
+  # files_state <ok|fail> <detail>: succeeds when the answer is another than last time.
+  local st="" was=""
+  [[ ! -f "$CLONE.state" ]] || IFS=$'\t' read -r st _ _ was < "$CLONE.state"
+  write_state "$CLONE" "$1" "$2"
+  [[ "$st" != "$1" || "$was" != "$2" ]]
+}
+
+sync_files() {
+  # sync_files <repository>: commits what changed, and exchanges it with origin when there
+  # is one. It is an ordinary repository the agent works in, so what git can't merge is
+  # left to the agent, as it was before the merge.
+  local R=$1 ADDR CLONE lock rc=0 HELD_FILES=""
+  CLONE="$STORES/files-$(store_id "$R")"; lock="$CLONE.lock"; mkdir -p "$STORES"
+  if [[ -d "$lock" && -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]]; then rmdir "$lock" 2>/dev/null; fi
+  mkdir "$lock" 2>/dev/null || return 0
+  # Not while the agent is in the middle of something there.
+  [[ -e "$R/.git/MERGE_HEAD" || -e "$R/.git/index.lock" || -d "$R/.git/rebase-merge" || -d "$R/.git/rebase-apply" ]] \
+    || { commit_files && exchange_files; } || rc=1
+  rmdir "$lock"
+  return $rc
+}
+
+r() { git -C "$R" -c user.name=memory-3layer -c "user.email=memory-3layer@$HOST" -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
+
+files_done() {
+  if [[ -z "$HELD_FILES" ]]; then files_state ok ""; else files_state fail "not committed: $HELD_FILES"; fi
+  return 0
+}
+
+commit_files() {
+  local f rc why
+  r add -A 2>/dev/null
+  while IFS= read -r -d '' f; do
+    # A repository cloned there has a home of its own; git would record a bare pointer to it.
+    if [[ -d "$R/$f" && ! -L "$R/$f" ]]; then r rm -q -f --cached -- "$f"; continue; fi
+    [[ -f "$R/$f" && ! -L "$R/$f" ]] || continue
+    rc=0
+    if [[ $FILES_BYTES -gt 0 && $(wc -c < "$R/$f") -gt $FILES_BYTES ]]; then rc=3
+    else bash "$SELF_DIR/memory-secrets.sh" scan "$R/$f" >/dev/null 2>&1 || rc=$?; fi
+    [[ $rc -ne 0 ]] || continue
+    r reset -q -- "$f" 2>/dev/null || r rm -q -f --cached -- "$f"
+    case $rc in 1) why="there is a secret in it" ;; 3) why="it is too large" ;; *) why="it could not be checked for secrets" ;; esac
+    HELD_FILES+="${HELD_FILES:+; }$f: $why"
+    printf '%s: not committed, %s\n' "$R/$f" "$why" >&2
+  done < <(r diff --cached --name-only --no-renames --diff-filter=AM -z)
+  r diff --cached --quiet 2>/dev/null || r commit -q -m "sync $HOST"
+}
+
+exchange_files() {
+  local b list k space
+  space=$(r config --local --get memory-3layer.space)
+  if ! ADDR=$(r remote get-url origin 2>/dev/null); then ADDR=$R; files_done; return 0; fi
+  if has_password "$ADDR"; then ADDR=$R; files_state fail "the address of origin has a password in it"; return 1; fi
+  if ! net_git -C "$R" fetch -q origin; then
+    files_state fail "$NET_WHY"
+    printf '%s: %s, the files stay here for now\n' "$ADDR" "$NET_WHY" >&2; return 1
+  fi
+  b=$(r symbolic-ref --short HEAD 2>/dev/null) || b=main
+  if r rev-parse -q --verify "origin/$b" >/dev/null 2>&1 \
+     && ! r merge -q --no-edit --allow-unrelated-histories "origin/$b" >/dev/null 2>&1; then
+    list=$(r diff --name-only --diff-filter=U)
+    r merge --abort 2>/dev/null
+    if files_state fail "changed on two machines, the agent has to merge origin/$b: $(paste -sd, - <<< "${list:-see what git merge says}")"; then
+      while IFS= read -r k; do
+        [[ -z "$k" ]] || notice "projects/$space/$k/CORE.md" "SYNC CONFLICT in the files of this project: $(grep "^$k/" <<< "$list" | paste -sd, -). In $R run git merge --allow-unrelated-histories origin/$b, put together what the two versions say, and commit; until then the files are not synced."
+      done < <(cut -d/ -f1 <<< "$list" | sort -u)
+    fi
+    printf '%s: changed on two machines, merge origin/%s there: %s\n' "$R" "$b" "$(paste -sd, - <<< "$list")" >&2
+    return 1
+  fi
+  if [[ "$MODE" == full ]] && r rev-parse -q --verify HEAD >/dev/null 2>&1 && ! net_git -C "$R" push -q origin "$b"; then
+    files_state fail "push: $NET_WHY"
+    printf '%s: push: %s, will retry at the next sync\n' "$ADDR" "$NET_WHY" >&2; return 1
+  fi
+  files_done
+  say "$ADDR: files of $space synced"
+  return 0
+}
+
 # --- commands -----------------------------------------------------------------
 
 cmd_sync() {
-  local failed=0 addr
+  local failed=0 addr repo
   [[ "$MODE" == pull ]] || { mkdir -p "$STATE"; touch "$STATE/last-sync"; }
   load_conf
+  while IFS= read -r repo; do sync_files "$repo" </dev/null || failed=1; done < <(file_repos)
   mapfile -t stores < <(all_stores)
   if [[ ${#stores[@]} -eq 0 ]]; then
     forget_hubs
     say "No storage configured. Set one with: memory-3layer sync init <address>"
-    return 0
+    return $failed
   fi
   # The default storage may bring routing that adds more storages.
   sync_store "${stores[0]}" || failed=1
@@ -1609,12 +1705,12 @@ cmd_tick() {
     age=$(( $(date +%s) - $(mtime "$stamp") ))
     if (( age < TICK_SECONDS )); then
       (( age >= min )) || return 0
-      [[ -n "$(find "$DATA" -newer "$stamp" -print -quit 2>/dev/null)" ]] || return 0
+      [[ -n "$(find "$DATA" "$FILES" -name .git -prune -o -newer "$stamp" -print -quit 2>/dev/null)" ]] || return 0
     fi
   fi
   mkdir -p "$STATE"; touch "$stamp"
   load_conf
-  [[ -n "$(all_stores)" ]] || return 0
+  [[ -n "$(all_stores)$(file_repos)" ]] || return 0
   nohup bash "$SELF_DIR/memory-sync.sh" --quiet >/dev/null 2>&1 </dev/null &
   disown 2>/dev/null
   return 0
@@ -1792,6 +1888,11 @@ cmd_check() {
 cmd_status() {
   local addr id clone st ts rest ahead moved above p k ADDR CLONE BRANCH
   load_conf
+  while IFS= read -r p; do
+    st=never; rest=""; id="$STORES/files-$(store_id "$p").state"
+    [[ ! -f "$id" ]] || IFS=$'\t' read -r st ts _ rest < "$id"
+    printf 'files: %s\n  sent to: %s\n  state: %s%s\n' "$p" "$(git -C "$p" remote get-url origin 2>/dev/null || echo "nowhere, they are on this machine only (memory-3layer project sync <git address>)")" "$st" "${rest:+ ($rest)}"
+  done < <(file_repos)
   mapfile -t stores < <(all_stores)
   [[ ${#stores[@]} -gt 0 ]] || { echo "No storage configured."; return 0; }
   for addr in "${stores[@]}"; do

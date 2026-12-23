@@ -23,7 +23,7 @@ Notes written into a repository (`CLAUDE.md`, `.claude-docs/`) lag behind it: no
 
 **Authors.** Every file in memory has one author, and lies under `@<name>/`, on the machine as in a hub. You write only under `@<me>/`; the other names there are other people's, for reading.
 
-**Areas.** What is no repository (books and films, purchases, a topic several projects share) gets a memory of its own with `memory-3layer area new <name>`, at the user's word. Its key is `<space>/<name>`, the space being that of the memory hub it lives in, and a session for it is opened in the directory the command prints. An area works like a project; its other files go into `_files/` next to `CORE.md`, and its Brief says what it answers for, what the agent does by itself and what it asks about first.
+**Projects without code.** Books and films, purchases, a household: such a project is made with `memory-3layer project new <name>`, at the user's word. Its key is `<space>/<name>`, the space being that of the memory hub it lives in. Its files, for the user, lie in `~/xchg/files/<space>/<name>/`, and a session for it is opened there; what the agent knows goes into its memory, like in any project. Sync commits the files by itself. They stay on this machine until the user names a repository for them: `memory-3layer project sync <git address>`. Its Brief says what it answers for, what the agent does by itself and what it asks about first.
 
 One repository has one memory, whatever branches a session touches. Inside the repository, write paths relative to its root: the same project can sit elsewhere on another machine.
 

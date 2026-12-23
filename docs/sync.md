@@ -92,6 +92,19 @@ Each `write` line names one more hub that gets the user's own memory of the proj
 - A narrower level does not remove what was sent: a machine that takes everything from that hub would read it as a deletion. `sync status` counts such files.
 - A new machine writes the lines itself for the projects it finds in the connected hubs: `all` for a hub with no other members, and for a shared one only the levels it already holds.
 
+## Files of projects without code
+
+    memory-3layer project new culture                 # a directory for files, and memory
+    memory-3layer project sync <git address>          # send the files there; off: keep them here
+
+- `~/xchg/files/<space>/` (`MEMORY_3LAYER_FILES` in the config for another place than `~/xchg/files`) is one git repository for all projects of a space, and each project is a directory in it. A repository per project does not have to be made by hand, and private and work files stay apart as their spaces do.
+- Sync commits what changed, so there is a history even with nowhere to send it. `project sync <address>` sets `origin`, and from then on it fetches, merges and pushes as well. The address is set once on every machine, and access to it is configured as for a storage (below).
+- It is an ordinary repository. When two machines changed the same place, sync leaves it as it was and tells the session, which merges it with git.
+- A file with a secret in it, or over 50 MB (`MEMORY_3LAYER_FILES_BYTES`), is not committed, and the session is told. A repository cloned inside is left out: it has its own home.
+- Another machine that has the project's memory gets the directory with `project new <name>`: what is there already is left alone.
+- A project that several people work on needs a repository of its own: move the files there and the memory with `rekey`.
+- `_files/`, where 9.2 to 11.0 kept such files inside memory, is still synced. `project new <name>` moves it out.
+
 ## Other people's memory
 
     [project github.com/owner/lib]
