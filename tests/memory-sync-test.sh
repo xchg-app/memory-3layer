@@ -672,6 +672,8 @@ ok "area: a deleted file goes on the other machine too" "$(exists ar2 "$AK/_file
 on ar1 hub add second "$HB" --login alice >/dev/null; on ar1 sync --quiet 2>/dev/null
 on ar1 area new books >/dev/null 2>&1; ok "area: several hubs, the user is asked" "$?:$(find "$(data ar1)" -name books | wc -l | tr -d ' ')" 2:0
 on ar1 area new books --hub hub.example/alice >/dev/null; ok "area: --hub names one" "$(exists ar1 projects/hub.example/alice/books/CORE.md)" 0
+mkdir -p "$T/hn/.config/memory-3layer"; printf '[storage %s]\nlogin = alice\npassword = secret://hub-memory\n' "$AH" > "$(conf hn)"
+on hn hub add memory "$HB" --login alice >/dev/null 2>&1; ok "hub: a name that holds another hub's token is not taken over" "$?:$(grep -c '^\[storage' "$(conf hn)")" 1:1
 
 echo; [[ $fail -eq 0 ]] && echo "all $n passed" || echo "FAILED"
 exit $fail

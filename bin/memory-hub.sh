@@ -116,6 +116,8 @@ cmd_add() {
   mkdir -p "$CONFIG_DIR"; touch "$LOCAL_CONF"
   ! grep -qxF "[storage $remote]" "$LOCAL_CONF" || die "$remote is already in $LOCAL_CONF"
   secret="hub-$name"
+  # The name is only the secret's: a second hub under it would replace the first one's token.
+  ! grep -qE "^[[:space:]]*password[[:space:]]*=[[:space:]]*secret://$secret[[:space:]]*$" "$LOCAL_CONF" || die "the name '$name' is taken by another hub in $LOCAL_CONF. Choose another name"
   [[ -z "$from" ]] || fetch_token "$from" "$secret"
   # A rule outside a section has to come before the first section.
   if ! grep -qE '^[[:space:]]*default[[:space:]]*=' "$LOCAL_CONF"; then
