@@ -19,6 +19,7 @@ The user configures storages. Sync runs against every storage in use.
 | Your profile, `IDENTITY.md` | globally only | one per user, belongs to no project |
 | Other files of a project, such as notes imported from a harness (the `project` layer) | by layer, by project | |
 | `CORE.md` and the task journals in `_tasks/` (the `session` layer) | by layer, by project | |
+| Files kept with a project or an area in `_files/`; over 1 MB they stay on the machine | with `CORE.md` | |
 | Closed tasks in `_tasks/archive/`, `CORE.archive.*`, and `SESSION.archive.*` left by version 7 (the `archive` layer) | by layer, by project | defaults to the storage of the `session` layer |
 
 What a repository itself holds (`CLAUDE.md`, `.claude-docs/`) is not memory and is not synced: it travels with the code.

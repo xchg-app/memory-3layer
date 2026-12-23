@@ -23,8 +23,10 @@ https://github.com/xchg-app/memory-3layer.
       CORE.archive.YYYY-MM.md             parts moved out of CORE.md
       _tasks/<slug>.md                    open task journals
       _tasks/archive/YYYY-MM/<slug>.md    closed ones
+      _files/                             other files of the project or area
 
-`<key>` is the project's git remote without the scheme and `.git`: `github.com/owner/repo`.
+`<key>` is the project's git remote without the scheme and `.git`: `github.com/owner/repo`. An
+area, which has no repository, is `<space>/<name>`.
 
 ## Rules
 

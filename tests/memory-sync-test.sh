@@ -644,5 +644,34 @@ case "$(on u2 sync status 2>&1)" in *"left over: projects/$KO"*) x=y ;; *) x=n ;
 mk m1 "$HK/_tasks/t1.files/груз.txt" cargo; on m1 sync --quiet; on m2 sync --quiet
 ok "hub: a non-ASCII file name arrives" "$(rd m2 "$HK/_tasks/t1.files/груз.txt")" cargo
 
+# --- areas: memory for something that is no repository ---
+AH=$(bare areahub); git clone -q "$AH" "$T/areaclone" 2>/dev/null
+on m1 hub init "$T/areaclone" --space hub.example/alice >/dev/null; on m1 hub upgrade "$T/areaclone" --search https://hub.example/s >/dev/null
+git -C "$T/areaclone" push -q origin main
+ok "area: the hub names its space, and an upgrade keeps it" "$(git -C "$AH" show main:README.md | grep -c '^space: hub.example/alice$')" 1
+mkdir -p "$T/ar1" "$T/ar2" "$T/ar3"
+for m in ar1 ar2; do on $m sync init "$(bare "other-$m")" >/dev/null; on $m hub add mine "$AH" --login alice >/dev/null; done
+on ar1 area new culture >/dev/null 2>&1; ok "area: a hub never synced is not guessed at" $? 2
+on ar1 sync --quiet; on ar2 sync --quiet
+AK=projects/hub.example/alice/culture; AD="$(data ar1)/$AK"
+on ar1 area new culture >/dev/null; ok "area: created" "$?:$(exists ar1 "$AK/CORE.md")" 0:0
+on ar1 area new culture >/dev/null 2>&1; ok "area: not created twice" $? 2
+mkdir -p "$AD/_files/films"; echo "Stalker" > "$AD/_files/films/seen.md"; head -c 1100000 /dev/zero | tr '\0' a > "$AD/_files/big.txt"
+ok "area: a session in its directory has its key" "$(cd "$AD/_files/films" && on ar1 key)" hub.example/alice/culture
+git init -q "$AD/_files/repo"; git -C "$AD/_files/repo" remote add origin git@github.com:o/inner.git
+ok "area: a repository inside keeps its own key" "$(cd "$AD/_files/repo" && on ar1 key)" github.com/o/inner
+rm -rf "$AD/_files/repo"
+(cd "$AD" && echo goal | on ar1 task open first >/dev/null)
+on ar1 sync --quiet 2>/dev/null; on ar2 sync --quiet
+ok "area: its files and tasks reach the other machine" "$(rd ar2 "$AK/_files/films/seen.md"):$(exists ar2 "$AK/_tasks/first.md")" Stalker:0
+ok "area: a large file stays, before any push is refused" "$(exists ar1 "$AK/_files/big.txt"):$(git -C "$AH" log --all --format= --name-only | grep -c big.txt)" 0:0
+case "$(on ar1 sync status)" in *big.txt*) x=y ;; *) x=n ;; esac; ok "area: status names the large file" $x y
+ok "area: nothing of it in the default storage" "$(git -C "$T/other-ar1.git" log --all --format= --name-only | grep -c culture)" 0
+rm "$AD/_files/films/seen.md"; on ar1 sync --quiet 2>/dev/null; on ar2 sync --quiet
+ok "area: a deleted file goes on the other machine too" "$(exists ar2 "$AK/_files/films/seen.md")" 1
+on ar1 hub add second "$HB" --login alice >/dev/null; on ar1 sync --quiet 2>/dev/null
+on ar1 area new books >/dev/null 2>&1; ok "area: several hubs, the user is asked" "$?:$(find "$(data ar1)" -name books | wc -l | tr -d ' ')" 2:0
+on ar1 area new books --hub hub.example/alice >/dev/null; ok "area: --hub names one" "$(exists ar1 projects/hub.example/alice/books/CORE.md)" 0
+
 echo; [[ $fail -eq 0 ]] && echo "all $n passed" || echo "FAILED"
 exit $fail

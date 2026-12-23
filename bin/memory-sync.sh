@@ -169,6 +169,7 @@ route_path() {
   case "$p" in
     */_tasks/archive/*) route "${p%%/_tasks/*}" archive; return ;;
     */_tasks/*) route "${p%%/_tasks/*}" session; return ;;
+    */_files/*) route "${p%%/_files/*}" session; return ;;
     */_secrets/*) key=${p%%/_secrets/*} ;;
     */imported/*) key=${p%%/imported/*} ;;
     */superseded/*) key=${p%%/superseded/*} ;;
@@ -187,6 +188,7 @@ path_key() {
   local p=${1#projects/}
   case "$p" in
     */_tasks/*) printf '%s' "${p%%/_tasks/*}" ;;
+    */_files/*) printf '%s' "${p%%/_files/*}" ;;
     */_secrets/*) printf '%s' "${p%%/_secrets/*}" ;;
     */imported/*) printf '%s' "${p%%/imported/*}" ;;
     */superseded/*) printf '%s' "${p%%/superseded/*}" ;;
@@ -659,6 +661,13 @@ copy_out() {
     [[ -n "${LARGE[$p]:-}" ]] && { SKIPPED[$p]=1; continue; }
     f="$DATA/$p"; c="$CLONE/$(to_clone "$p")"
     [[ -f "$c" ]] && cmp -s "$f" "$c" && continue
+    # What lies in _files is the user's own and can be of any size: it is held back before
+    # it gets into a commit, not after the server has refused one.
+    if [[ "$p" == projects/*/_files/* && $FILE_BYTES -gt 0 && $(wc -c < "$f") -gt $FILE_BYTES ]]; then
+      SKIPPED[$p]=1; LARGE[$p]=1; printf '%s\n' "$(to_clone "$p")" >> "$CLONE.large"
+      printf '%s: too large for a storage, stays on this machine: %s\n' "$ADDR" "$f" >&2
+      continue
+    fi
     rc=0; bash "$SELF_DIR/memory-secrets.sh" scan "$f" >/dev/null || rc=$?
     if [[ $rc -ne 0 ]]; then
       SKIPPED[$p]=1
@@ -1213,6 +1222,16 @@ cmd_hubs() {
   done
 }
 
+cmd_spaces() {
+  # spaces: the connected hubs that have been synced: address, and the space from the
+  # hub's README, "-" for none.
+  local addr clone space
+  while IFS=$'\t' read -r addr clone _; do
+    space=$(readme_header space < "$clone/README.md" 2>/dev/null)
+    printf '%s\t%s\n' "$addr" "${space:--}"
+  done < <(cmd_hubs)
+}
+
 cmd_scope() {
   # scope <address>: what of the data directory a storage holds, for search. Project keys
   # come on stdin; prints "identity" and the keys whose journals go to that storage.
@@ -1375,6 +1394,7 @@ case "$sub" in
   members) shift; cmd_members "$@" ;;
   notes) shift; cmd_notes "$@" ;;
   hubs) shift; cmd_hubs "$@" ;;
+  spaces) cmd_spaces ;;
   scope) shift; cmd_scope "$@" ;;
   tick) shift; cmd_tick "$@" ;;
   *)

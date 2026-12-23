@@ -21,6 +21,8 @@ Notes written into a repository (`CLAUDE.md`, `.claude-docs/`) lag behind it: no
 
 `<key>` is the project's git remote without the scheme, credentials or `.git` (`github.com/owner/repo`), so it is the same on every machine, in every worktree and in every subdirectory. The key is chosen in this order, each step falling back to the next: `MEMORY_3LAYER_KEY` in the environment (for one command run outside the project), a `.memory-3layer-key` file (set with `memory-3layer pin <key>`), the git remote, the path under `$HOME` (`local/<path>`). Use `pin` for a project with no remote, or one whose remote differs between machines. After a remote changes, `memory-3layer rekey <old> <new>` moves the memory.
 
+**Areas.** What is no repository (books and films, purchases, a topic several projects share) gets a memory of its own with `memory-3layer area new <name>`, at the user's word. Its key is `<space>/<name>`, the space being that of the memory hub it lives in, and a session for it is opened in the directory the command prints. An area works like a project; its other files go into `_files/` next to `CORE.md`, and its Brief says what it answers for, what the agent does by itself and what it asks about first.
+
 One repository has one memory, whatever branches a session touches. Inside the repository, write paths relative to its root: the same project can sit elsewhere on another machine.
 
 ## On session start

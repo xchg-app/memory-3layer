@@ -39,6 +39,8 @@ So connecting a hub, or leaving one, moves no local file.
 
 A key has a variable number of segments, so a namespace directory is marked with `@`: in a path under `projects/`, the key ends before the first segment that starts with `@`.
 
+**Area.** What is no repository (books and films, a household, a topic several projects share) has a key too: `<space>/<name>`, where the name is lowercase letters, digits and `-`. The space is what the hub's README names, or, when it names none, the hub's own address read like a remote. So `xchg.app/alice/culture` is the area `culture` in the hub of the space `xchg.app/alice`, and `gitlab.example.com/alice/memory/culture` is one in a hub on plain git hosting. An area is a project in every other respect, and it moves to another hub with `rekey`. A service that names spaces keeps them free of its own addresses, so that an area and a repository never share a key.
+
 A key of the form `local/<path>` belongs to one machine. The client does not send such a project to a hub that has other members.
 
 ## Layout
@@ -55,6 +57,7 @@ A key of the form `local/<path>` belongs to one machine. The client does not sen
       _tasks/<slug>.md                    open task journals
       _tasks/<slug>.files/                files a task needs beyond a session
       _tasks/archive/YYYY-MM/<slug>.md    closed journals, with their .files/
+      _files/                             other files the member keeps with the project or area
       _secrets/<name>.gpg                 the project's secrets, encrypted on the client
     identity/@<login>/_secrets/<name>.gpg the member's own secrets, the same way
 
@@ -69,9 +72,10 @@ A key of the form `local/<path>` belongs to one machine. The client does not sen
     contract: 1
     template: 7.3.0
     search: https://hub.example.com/api/memory/<hub>/search
+    space: hub.example.com/<space>
     ---
 
-`contract` is the layout version. A client of another contract version does not write to the hub. `template` is the client release the text came from. `search` is present only when the hub offers it.
+`contract` is the layout version. A client of another contract version does not write to the hub. `template` is the client release the text came from. `search` is present only when the hub offers it, and `space` only when the hub names its areas in a space other than its own address.
 
 ## Files
 
@@ -103,6 +107,8 @@ The client only appends to a journal, with two exceptions: `task redact` rewrite
 `CORE.md` stays the current state, and the log is the stream of changes tied to code revisions. A revision that was never pushed can't be resolved by anyone else, and then the branch and the time are what is left.
 
 **CORE.archive.YYYY-MM.md.** Markdown, appended by `core stash`, editable by its owner.
+
+**_files/.** Any files, in any subdirectories: lists, tables, images. The client keeps a file over 1 MB on the machine. Two versions of one file merge like `CORE.md`.
 
 **aliases.tsv.** One rename per line, `<old key><TAB><new key>`. Members add lines, and two versions merge as the union of their lines.
 

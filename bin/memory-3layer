@@ -123,9 +123,29 @@ project_root() {
   git -C "$dir" rev-parse --show-toplevel 2>/dev/null || (cd "$dir" 2>/dev/null && pwd) || die "no such directory: $dir"
 }
 
+stored_key() {
+  # stored_key <dir>: the key of the project whose memory the directory is in, for a session
+  # opened there: an area has no other directory. Fails for a directory outside.
+  local dir store rel
+  dir=$(cd "$1" 2>/dev/null && pwd -P) && store=$(cd "$HOME_DIR/projects" 2>/dev/null && pwd -P) || return 1
+  [[ "$dir" == "$store"/* ]] || return 1
+  rel=${dir#"$store"/}/
+  rel=${rel%%/_tasks/*}; rel=${rel%%/_files/*}; rel=${rel%/}
+  while [[ ! -f "$store/$rel/CORE.md" && ! -d "$store/$rel/_tasks" ]]; do
+    [[ "$rel" == */* ]] || return 1
+    rel=${rel%/*}
+  done
+  valid_key "$rel" && printf '%s' "$rel"
+}
+
+sync_cmd() {
+  MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" \
+    MEMORY_3LAYER_SECRETS="$SECRETS_DIR" bash "$SELF_DIR/memory-sync.sh" "$@"
+}
+
 project_key() {
-  # In order: a pinned key, the git remote, the path under $HOME. Each step falls back
-  # to the next. A worktree and any subdirectory get the same key as the main checkout.
+  # In order: the memory the directory is in, a pinned key, the git remote, the path under
+  # $HOME. Each step falls back to the next. A worktree and any subdirectory get the same key as the main checkout.
   local dir=${1:-$PWD} root url key is_git=0
   # Set by hand, it names the project wherever the command runs: for a directory with
   # no git and no pin, or a command run from somewhere else.
@@ -135,6 +155,10 @@ project_key() {
   fi
   git -C "$dir" rev-parse --show-toplevel >/dev/null 2>&1 && is_git=1
   root=$(project_root "$dir")
+  # A repository cloned into an area's files has a memory of its own.
+  if key=$(stored_key "$dir") && { [[ $is_git -eq 0 ]] || ! stored_key "$root" >/dev/null; }; then
+    printf '%s' "$key"; return 0
+  fi
   if key=$(pinned_key "$root" "$is_git"); then
     printf '%s' "$key"; return 0
   fi
@@ -954,6 +978,7 @@ cmd_pin() {
   local key=$1 dir=${2:-$PWD} root old exclude res
   valid_key "$key" || die "bad key '$key'"
   root=$(project_root "$dir")
+  ! stored_key "$root" >/dev/null || die "$root is memory itself, its key is its path. To change it: memory-3layer rekey <old key> <new key>"
   old=$(project_key "$root")
   printf '%s\n' "$key" > "$root/$PIN_FILE" || die "cannot write $root/$PIN_FILE"
   if exclude=$(git -C "$root" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null); then
@@ -968,6 +993,57 @@ cmd_pin() {
   printf 'pinned %s to %s: %s\n' "$root" "$key" "$res"
 }
 
+cmd_area() {
+  # area new <name> [--hub <space or address>]: memory for something that is no repository.
+  # Its key is <space>/<name>, and the space is the hub's: the one its README names, or the
+  # hub's own address.
+  local usage="usage: area new <name> [--hub <space or address>]" name="" hub="" addr space key conf dir f
+  local -a found=()
+  [[ "${1:-}" == new ]] || die "$usage"
+  shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --hub) [[ $# -ge 2 ]] || die "$usage"; hub=$2; shift ;;
+      -*) die "$usage" ;;
+      *) [[ -z "$name" ]] || die "$usage"; name=$1 ;;
+    esac
+    shift
+  done
+  [[ "$name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "an area's name is lowercase letters, digits and -: '$name'"
+  while IFS=$'\t' read -r addr space; do
+    [[ "$space" != - ]] || space=$(normalize_remote "$addr") || space=""
+    [[ -z "$hub" || "$hub" == "$addr" || "$hub" == "$space" ]] && found+=("$addr"$'\t'"$space")
+  done < <(sync_cmd spaces)
+  [[ ${#found[@]} -gt 0 ]] || die "no memory hub ${hub:+$hub }is connected and synced here: memory-3layer hub add, then memory-3layer sync"
+  if [[ ${#found[@]} -gt 1 ]]; then
+    printf 'memory-3layer: several hubs. Ask the user which one the area belongs to, and name it with --hub:\n' >&2
+    for f in "${found[@]}"; do space=${f#*$'\t'}; printf '  %s\n' "${space:-${f%%$'\t'*}}" >&2; done
+    exit 2
+  fi
+  addr=${found[0]%%$'\t'*}; space=${found[0]#*$'\t'}; key="$space/$name"
+  [[ -n "$space" ]] && valid_key "$key" || die "the hub $addr names no space. Set it in the hub: memory-3layer hub upgrade <clone dir> --space <host>/<name>"
+  in_scope "$key" || die "$key is outside this session's MEMORY_3LAYER_SCOPE"
+  [[ "$(follow_redirect "$key")" == "$key" ]] || die "$key was moved to $(follow_redirect "$key")"
+  dir="$HOME_DIR/projects/$key"
+  [[ ! -e "$dir" ]] || die "$key is there already: $dir"
+  # A rule of its own, so that the area never follows a default into another storage.
+  conf="$(dirname "$CONFIG_FILE")/storage.conf"
+  if ! grep -qxF "[project $key]" "$conf" 2>/dev/null; then
+    printf '\n[project %s]\ndefault = %s\n' "$key" "$addr" >> "$conf" || die "cannot write $conf"
+  fi
+  [[ "$(sync_cmd route "$key" | awk '$1 == "session" { print $2 }')" == "$addr" ]] || die "$conf has another rule for $key: fix it there first"
+  mkdir -p "$dir/_files" || die "cannot create $dir"
+  cat > "$dir/CORE.md" <<EOF
+---
+last_updated: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+---
+
+# Brief
+- Area "$name", not set up yet. Ask the user and write here: what it answers for, what the agent does by itself, what it asks about first.
+EOF
+  printf '%s\n  kept in %s\n  open sessions in %s\n' "$key" "$addr" "$dir"
+}
+
 cmd_unpin() {
   # unpin [dir]: remove the marker. The key falls back to the remote or the path, and
   # the memory stays under the pinned key until moved with rekey.
@@ -980,7 +1056,7 @@ cmd_projects() {
   # Keys that have memory. A key is also the repo's address, for cloning on a new machine.
   [[ -d "$HOME_DIR/projects" ]] || return 0
   find "$HOME_DIR/projects" -type f \( -name 'CORE.md' -o -path '*/imported/*' -o -path '*/_tasks/*' \) \
-    | grep -vE '/superseded/' \
+    | grep -vE '/(superseded|_files)/' \
     | sed "s#^$HOME_DIR/projects/##" | sed -E -e 's#/imported/.*##' -e t -e 's#/_tasks/.*##' -e t -e 's#/[^/]+$##' | sort -u | scope_keys
 }
 
@@ -1396,6 +1472,7 @@ memory-3layer — agent memory that belongs to no harness
   import <harness> [--apply]                    copy a harness's own memory here; plan only by default
   pin <key> [dir] / unpin [dir]                 fix a project's key, or go back to remote, then path
   rekey <old key> <new key>                     move memory after a remote changed
+  area new <name> [--hub <space>]               memory for something that is no repository
   projects                                      keys that have memory
   assign <old folder> <key>                     give an unattributed folder its project
   search [--here] [-n N] <query>                search own memory, and other members' in a hub
@@ -1449,6 +1526,7 @@ case "$cmd" in
   import) cmd_import "$@" ;;
   pin) cmd_pin "$@" ;;
   unpin) cmd_unpin "$@" ;;
+  area) cmd_area "$@" ;;
   rekey) cmd_rekey "$@" ;;
   projects) cmd_projects ;;
   assign) cmd_assign "$@" ;;

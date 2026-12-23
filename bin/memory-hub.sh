@@ -26,11 +26,16 @@ header() {
 }
 
 write_readme() {
-  # write_readme <search url or nothing>: the template, with the hub's search address.
-  local search=$1
+  # write_readme <search url or nothing> <space or nothing>: the template, with the hub's
+  # search address and the space its areas are named in.
+  local search=$1 space=$2
   [[ -f "$TEMPLATE" ]] || die "the hub template is missing: $TEMPLATE"
   [[ "$search" != *$'\n'* ]] || die "bad search address"
-  awk -v s="$search" 'NR > 1 && $0 == "---" && !done { if (s != "") print "search: " s; done = 1 } { print }' "$TEMPLATE" > "$DIR/README.md"
+  if [[ -n "$space" ]]; then
+    [[ "$space" =~ ^[a-z0-9.-]+(/[A-Za-z0-9._-]+)+$ ]] || die "bad space '$space': <host>/<name>, as in hub.example.com/team"
+    case "/$space/" in */../*|*/./*) die "bad space '$space'" ;; esac
+  fi
+  awk -v s="$search" -v sp="$space" 'NR > 1 && $0 == "---" && !done { if (s != "") print "search: " s; if (sp != "") print "space: " sp; done = 1 } { print }' "$TEMPLATE" > "$DIR/README.md"
 }
 
 clone_dir() {
@@ -39,11 +44,12 @@ clone_dir() {
   git -C "$DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$DIR is not a git working tree: clone the hub's repository, or git init it"
 }
 
-parse_search() {
-  SEARCH=""; SEARCH_SET=0
+parse_header() {
+  SEARCH=""; SEARCH_SET=0; SPACE=""; SPACE_SET=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --search) [[ $# -ge 2 ]] || die "--search needs an address"; SEARCH=$2; SEARCH_SET=1; shift ;;
+      --space) [[ $# -ge 2 ]] || die "--space needs <host>/<name>"; SPACE=$2; SPACE_SET=1; shift ;;
       *) die "unknown option $1" ;;
     esac
     shift
@@ -52,11 +58,11 @@ parse_search() {
 
 cmd_init() {
   clone_dir "${1:-}"; shift
-  parse_search "$@"
+  parse_header "$@"
   [[ -z "$(header "$DIR/README.md" contract)" ]] || die "$DIR is a hub already. To refresh its README: memory-3layer hub upgrade $DIR"
   [[ ! -e "$DIR/projects" && ! -e "$DIR/identity" ]] || die "$DIR holds memory in the old layout. A hub starts empty."
   git -C "$DIR" rev-parse -q --verify HEAD >/dev/null 2>&1 || git -C "$DIR" symbolic-ref HEAD refs/heads/main
-  write_readme "$SEARCH"
+  write_readme "$SEARCH" "$SPACE"
   [[ -f "$DIR/contacts.md" ]] || printf '# Contacts\n\n| login | name | aliases | contact |\n|---|---|---|---|\n' > "$DIR/contacts.md"
   g add README.md contacts.md
   g commit -q -m "[memory-3layer] hub init, contract $CONTRACT" || die "cannot commit in $DIR"
@@ -65,13 +71,14 @@ cmd_init() {
 
 cmd_upgrade() {
   clone_dir "${1:-}"; shift
-  parse_search "$@"
+  parse_header "$@"
   local has
   has=$(header "$DIR/README.md" contract)
   [[ -n "$has" ]] || die "$DIR is not a hub. To make it one: memory-3layer hub init $DIR"
   [[ "$has" -le "$CONTRACT" ]] 2>/dev/null || die "the hub is on contract $has, this client knows $CONTRACT: update the client"
   [[ $SEARCH_SET -eq 1 ]] || SEARCH=$(header "$DIR/README.md" search)
-  write_readme "$SEARCH"
+  [[ $SPACE_SET -eq 1 ]] || SPACE=$(header "$DIR/README.md" space)
+  write_readme "$SEARCH" "$SPACE"
   g add README.md
   if g diff --cached --quiet; then echo "README.md is up to date."; return 0; fi
   g commit -q -m "[memory-3layer] hub upgrade, contract $CONTRACT" || die "cannot commit in $DIR"
@@ -146,5 +153,5 @@ case "$sub" in
   init) cmd_init "$@" ;;
   upgrade) cmd_upgrade "$@" ;;
   add) cmd_add "$@" ;;
-  *) echo "usage: hub init <clone dir> [--search <url>] | hub upgrade <clone dir> [--search <url>] | hub add <name> <remote> --login <login> [--token-from <url>] | hub contact rm <clone dir> <login>" >&2; exit 2 ;;
+  *) echo "usage: hub init <clone dir> [--search <url>] [--space <host>/<name>] | hub upgrade <clone dir> [--search <url>] [--space <host>/<name>] | hub add <name> <remote> --login <login> [--token-from <url>] | hub contact rm <clone dir> <login>" >&2; exit 2 ;;
 esac
