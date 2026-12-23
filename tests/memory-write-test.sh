@@ -97,5 +97,39 @@ cat "$T/old.conf" >> "$(conf g)"; on g sync --quiet 2>/dev/null
 ok "old hub: neither side is overwritten" "$(head -1 "$(f g CORE.md)"):$(git -C "$T/old.git" show "main:$P/@alice/CORE.md")" "merged:ancient"
 has "old hub: what came back is named" "$(cat "$T"/g/.local/state/memory-3layer/notices/*)" "brought 1 files this machine did not have: notes.md"
 
+# --- read: other people's memory ---
+RK=github.com/o/lib; mkdir -p "$T"/{r,s}; hub lib; hub two
+put_in() { # put_in <hub> <login> <file> <content>: another member's push
+  local w="$T/w.$1"; [[ -d "$w" ]] || git clone -q "$T/$1.git" "$w"; git -C "$w" pull -q 2>/dev/null
+  mkdir -p "$(dirname "$w/projects/$RK/@$2/$3")"
+  if [[ "$4" == "->"* ]]; then ln -s "${4#->}" "$w/projects/$RK/@$2/$3"; else printf '%s\n' "$4" > "$w/projects/$RK/@$2/$3"; fi
+  git -C "$w" add -A; git -C "$w" -c user.name=t -c user.email=t@t commit -qm "sync $2"; git -C "$w" push -q origin main
+}
+put_in lib carol CORE.md "carol knows"; put_in lib carol notes.md n; put_in two carol CORE.md "another carol"
+echo secret > "$T/r/private"; put_in lib carol link.md "->$T/r/private"
+mkdir -p "$(dirname "$(conf r)")"; printf 'default = none\n[storage %s]\nlogin = alice\n[storage %s]\nlogin = alice\n[project %s]\nwrite = none\nread = %s\nread = %s\n' "$T/lib.git" "$T/two.git" "$RK" "$T/lib.git" "$T/two.git" > "$(conf r)"
+R="$T/r/.local/share/memory-3layer"; mkdir -p "$R/projects/$RK/@alice"; echo mine > "$R/projects/$RK/@alice/CORE.md"
+H0=$(git -C "$T/lib.git" rev-parse main); on r sync --quiet; ok "read: sync succeeds" $? 0
+ok "read: one login in two hubs is two people" "$(cat "$R/projects/$RK/@carol/CORE.md" "$R/projects/$RK"/@carol-*/CORE.md | sort | tr '\n' ';')" "another carol;carol knows;"
+ok "read: nothing is written to the hub, not even a contact" "$(git -C "$T/lib.git" rev-parse main)" "$H0"
+ok "read: a link in a hub brings no file of this machine" "$(find "$R/projects" -name link.md | wc -l | tr -d ' ')" 0
+ok "read: the own file is as it was" "$(cat "$R/projects/$RK/@alice/CORE.md")" mine
+git init -q "$T/lib"; git -C "$T/lib" remote add origin git@github.com:o/lib.git
+c=$(cd "$T/lib" && on r context </dev/null); has "read: the session gets one line" "$c" "carol (20"
+has "read: also when the session has a number" "$(cd "$T/lib" && printf '{"session_id":"s1","hook_event_name":"SessionStart"}' | on r context --part project)" "carol (20"
+case "$c" in *"carol knows"*) x=y ;; *) x=n ;; esac; ok "read: and not the text" $x n
+has "read: search shows whose it is" "$(cd "$T/lib" && on r search --here knows 2>/dev/null)" "@carol/CORE.md"
+# The user says it is one person: the newer version stays, the second directory goes.
+sed -i.bak -E 's/^\| carol-[^ ]+ /| carol /' "$R/people.md"; sleep 1; put_in two carol CORE.md "carol, later"; on r sync --quiet
+ok "read: two accounts of one person" "$(cat "$R/projects/$RK/@carol/CORE.md"):$(ls "$R/projects/$RK" | tr '\n' ' ')" "carol, later:@alice @carol "
+put_in lib carol gone.md g; on r sync --quiet; git -C "$T/w.lib" rm -q "projects/$RK/@carol/gone.md"; git -C "$T/w.lib" -c user.name=t -c user.email=t@t commit -qm d; git -C "$T/w.lib" push -q origin main
+x=$(test -e "$R/projects/$RK/@carol/gone.md"; echo $?); on r sync --quiet; ok "read: what they delete goes here too" "$x:$(test -e "$R/projects/$RK/@carol/gone.md"; echo $?)" "0:1"
+guard() { on r guard <<< "$1" 2>/dev/null; echo $?; }
+O="$R/projects/$RK/@carol/CORE.md"
+ok "guard: another person's memory is not written" "$(guard "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$O\",\"content\":\"x\"}}"):$(guard "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >> $O\"}}"):$(guard "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cd /; rm $O\"}}")" "2:2:2"
+ok "guard: it is read, and the own is written" "$(guard "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$O\"}}" | tail -1):$(guard "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cp $O /tmp/x\"}}"):$(guard "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"${O/@carol/@alice}\",\"content\":\"x\"}}" | tail -1)" "0:0:0"
+sed -i.bak '/^read/d' "$(conf r)"; sed -i.bak '/^\[storage/,/^login/d' "$(conf r)"; on r sync --quiet
+ok "read: without the line their memory goes, the own stays" "$(ls "$R/projects/$RK" | tr '\n' ' ')" "@alice "
+
 echo; [[ $fail -eq 0 ]] && echo "all $n passed" || echo "FAILED"
 exit $fail

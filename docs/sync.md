@@ -92,6 +92,17 @@ Each `write` line names one more hub that gets the user's own memory of the proj
 - A narrower level does not remove what was sent: a machine that takes everything from that hub would read it as a deletion. `sync status` counts such files.
 - A new machine writes the lines itself for the projects it finds in the connected hubs: `all` for a hub with no other members, and for a shared one only the levels it already holds.
 
+## Other people's memory
+
+    [project github.com/owner/lib]
+    write = git@gitlab.example.com:alice/memory.git all
+    read = git@gitlab.example.com:other-team/memory.git
+
+- What other members of a hub know about a project lies next to the user's own memory, in `projects/<key>/@<person>/`. It comes from every hub the project is written to, and from the hubs of its `read` lines, to which nothing is sent, not even a row in `contacts.md`. `read = none` turns it off for a project.
+- It is a copy: laid out again when the hub changes, removed when it is gone there or the rule is. Their profiles, encrypted secrets and symbolic links are never laid out.
+- A session gets one line: whose memory is there and how fresh it is. The guard blocks writing into it.
+- `people.md` in the data directory says who is who, one row per account in a hub. The client adds rows and changes none. The same login in two hubs is taken for two people, and the second is named `<login>-<hub>`; to say it is one person, give both rows the same `person`. When two hubs hold one file of a person, the one changed last is shown. The file stays on this machine: it names every hub.
+
 ## Access
 
 Sync runs plain git, so what already works for git works here: `~/.ssh/config`, an agent, credential helpers. For one storage, add a section to `storage.conf`:

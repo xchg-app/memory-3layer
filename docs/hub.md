@@ -26,7 +26,7 @@ A hub is optional. Without one, memory is a plain directory on the machine, as i
     <home>/projects/<key>/@<me>/CORE.md
     <home>/projects/<key>/@<me>/_tasks/...
 
-The layout is that of a hub, and this directory holds only the user's own memory. `<me>` is one name for the whole machine: the first login in `storage.conf`, or the system user name when there is none, and it stays when hubs are added. A hub may know the user under another login: sync maps `projects/<key>/@<me>/<file>` to `projects/<key>/@<login>/<file>` in the hub's clone, and back. Before version 10 the local directory had no `@<me>/` level; the client moves such files under it by itself. The clone stays transport, kept apart from the data directory. Other members' memory is read from the clone and is never copied into the data directory.
+The layout is that of a hub: next to the user's own memory lies a read-only copy of what other members know about the same projects (`docs/sync.md`). `<me>` is one name for the whole machine: the first login in `storage.conf`, or the system user name when there is none, and it stays when hubs are added. A hub may know the user under another login: sync maps `projects/<key>/@<me>/<file>` to `projects/<key>/@<login>/<file>` in the hub's clone, and back. Before version 10 the local directory had no `@<me>/` level; the client moves such files under it by itself. The clone stays transport, kept apart from the data directory. Other members' memory is laid out under `@<person>/` and never sent.
 
 The client sends a hub only what the layout below names. The rest stays on the machine: `routing.conf`, `superseded/` (the losing copy of a conflict, files from before a format change), `imported/` (what was copied from a harness's own memory), and a `SESSION.md` left by version 7. The client removes from its own namespace such files that an earlier version sent.
 
@@ -138,7 +138,7 @@ The protocol asks for none of these checks and sets no limits. A service is not 
 
 ## Reading
 
-A session gets its own member's memory as today: the task index, `IDENTITY.md`, `# Brief`. Other members' namespaces are in the clone, readable and searchable, and are never injected. The session is told once that the project's memory is shared and with which hub. The index adds one line with the count of other members' open tasks, and `memory-3layer state --all` lists them.
+A session gets its own member's memory as today: the task index, `IDENTITY.md`, `# Brief`. Other members' memory of the project is laid out beside it, readable and searchable, and is never injected. The session is told once that the project's memory is shared and with which hub. The index adds one line: whose memory it is, how fresh, and how many open tasks each has; `memory-3layer state --all` lists those.
 
 Handing a task to another member is not in contract 1.
 

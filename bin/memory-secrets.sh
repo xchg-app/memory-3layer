@@ -326,6 +326,34 @@ is_outside_scope() {
   return 0
 }
 
+is_others_path() {
+  # Memory of another person, by the first @<name> in the path: only sync writes it.
+  local rel real
+  [[ -n "${MEMORY_3LAYER_ME:-}" ]] || return 1
+  real=$(cd "$MEMORY_HOME" 2>/dev/null && pwd -P) || real=$MEMORY_HOME
+  case "$1" in
+    "$MEMORY_HOME"/*) rel=${1#"$MEMORY_HOME"} ;;
+    "$real"/*) rel=${1#"$real"} ;;
+    "~${MEMORY_HOME#"$HOME"}"/*) rel=${1#"~${MEMORY_HOME#"$HOME"}"} ;;
+    *) return 1 ;;
+  esac
+  case "$rel" in /projects/*/@*|/identity/@*) ;; *) return 1 ;; esac
+  rel=${rel#*/@}
+  [[ "${rel%%/*}" != "$MEMORY_3LAYER_ME" ]]
+}
+
+bash_writes_others() {
+  # Copying from there is reading; moving and deleting are not.
+  local word line
+  bash_writes_memory "$1" is_others_path && return 0
+  while IFS= read -r line; do
+    for word in $line; do is_others_path "${word//[\"\']/}" && return 0; done
+  done < <(printf '%s\n' "$1" | tr ';&|' '\n\n\n' | grep -E '^[[:space:]]*(mv|rm)[[:space:]]' || true)
+  return 1
+}
+
+OTHERS_BLOCK='BLOCKED: this is the memory of another person, laid out here to be read. Write what you learned into your own CORE.md, and ask them by mail for a change in theirs.'
+
 SCOPE_BLOCK='BLOCKED: this session is limited to its own project and the projects of MEMORY_3LAYER_SCOPE. The memory of other projects is not read or written in it.'
 
 PROFILE_BLOCK='BLOCKED: this session runs with another profile (MEMORY_3LAYER_IDENTITY). The owner'"'"'s identity directory is not read or written in it, and the profile given to it is not written. What the user asks to remember about themselves is not saved in this session: tell them so.'
@@ -490,6 +518,15 @@ print(t); print(real); print(1 if inside else 0); sys.stdout.write(text)
     esac
     if (( out )); then printf '%s\n' "$SCOPE_BLOCK" >&2; return 2; fi
   fi
+  case "$tool" in
+    Write|Edit|MultiEdit) if is_others_path "$path"; then printf '%s\n' "$OTHERS_BLOCK" >&2; return 2; fi ;;
+    Bash) if bash_writes_others "$text"; then printf '%s\n' "$OTHERS_BLOCK" >&2; return 2; fi ;;
+    Patch)
+      local o
+      while IFS= read -r o; do
+        if is_others_path "$o"; then printf '%s\n' "$OTHERS_BLOCK" >&2; return 2; fi
+      done < <(printf '%s\n' "$path" | tr '\t' '\n') ;;
+  esac
   case "$tool" in
     Write|Edit|MultiEdit)
       if is_journal_path "$path"; then printf '%s\n' "$JOURNAL_BLOCK" >&2; return 2; fi ;;

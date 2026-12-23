@@ -68,20 +68,22 @@ ok "hub: identity is namespaced too" "$(git -C "$HB" show main:identity/@alice/I
 ok "hub: nothing outside the layout" "$(git -C "$HB" ls-tree -r --name-only main | grep -vE '^(README\.md|contacts\.md|identity/@|projects/.*/@)' | wc -l | tr -d ' ')" 0
 ok "hub: both are in the contact book" "$(git -C "$HB" show main:contacts.md | grep -cE '^\| (alice|bob) \|')" 2
 on m1 sync --quiet
-ok "hub: another member's memory stays out of the data dir" "$(rd m1 "$HK/CORE.md"):$(test -e "$(data m1)/identity/@bob"; echo $?):$(test -e "$(data m1)/$HK/@bob"; echo $?)" "alice knows:1:1"
+ok "hub: another member's memory lies beside the own, the profile does not" "$(rd m1 "$HK/CORE.md"):$(cat "$(data m1)/$HK/@bob/CORE.md"):$(test -e "$(data m1)/identity/@bob"; echo $?)" "alice knows:bob knows:1"
 on m2 sync --quiet
 ok "hub: the member's other machine gets it" "$(rd m2 "$HK/CORE.md"):$(rd m2 identity/IDENTITY.md):$(rd m2 "$HK/_tasks/t1.md" | wc -l | tr -d ' ')" "alice knows:alice:1"
 rm "$(at m1 "$HK/_tasks/t1.md")"; on m1 sync --quiet; on m2 sync --quiet
 ok "hub: a deletion travels inside the namespace" "$(exists m2 "$HK/_tasks/t1.md"):$(git -C "$HB" show "main:$HK/@bob/CORE.md")" "1:bob knows"
 # --- the index counts other members' open tasks ---
 mk m3 "$HK/_tasks/bobs.md" "$(printf '## 2026-01-02T00:00:00Z-bbbb open s:2\nbob goal')"; on m3 sync --quiet; on m1 sync --quiet
-case "$(cd "$HR" && on m1 state)" in *"Other members' open tasks: 1 (bob 1)"*) r=y ;; *) r=n ;; esac; ok "hub: the index counts another member's tasks" $r y
+case "$(cd "$HR" && on m1 state)" in *"Others' memory of this project"*"bob (20"*"open tasks: 1)"*) r=y ;; *) r=n ;; esac; ok "hub: the index counts another member's tasks" $r y
 case "$(cd "$HR" && on m1 state --all)" in *"bob:"*"bobs ["*"bob goal"*) r=y ;; *) r=n ;; esac; ok "hub: state --all lists them" $r y
 # --- search adds what other members wrote, and not the user's own a second time ---
 mk m3 "$HK/CORE.md" "bob knows the zebra crossing"; on m3 sync --quiet; on m1 sync --quiet
 r=$(cd "$HR" && PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" on m1 search --here zebra 2>/dev/null)
 case "$r" in *"other members"*"@bob/CORE.md"*zebra*) x=y ;; *) x=n ;; esac; ok "hub: search finds another member's text" $x y
 case "$(cd "$HR" && on m1 search --here alice 2>/dev/null)" in *"other members"*"@alice"*) x=y ;; *) x=n ;; esac; ok "hub: own namespace is not searched twice" $x n
+r=$(cd "$T" && PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" on m1 search zebra 2>/dev/null)
+ok "hub: another member's text is not shown as the user's own" "$(grep -c "$(data m1)/$HK/@bob" <<< "$r"):$(grep -c '@bob/CORE.md' <<< "$r")" "0:1"
 r=$(cd "$T" && MEMORY_3LAYER_SCOPE=github.com/o/ PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" on m1 search zebra 2>/dev/null)
 case "$r" in *"@bob/CORE.md"*) x=y ;; *) x=n ;; esac; ok "hub: a scope keeps other members' text of its projects" $x y
 r=$(cd "$T" && MEMORY_3LAYER_SCOPE=elsewhere/ PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" on m1 search zebra 2>/dev/null)

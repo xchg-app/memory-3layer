@@ -543,8 +543,10 @@ tasks() {
     esac
   fi
   # The index also counts what other members of a shared hub have open in this project.
-  local members=""
-  case "${1:-}" in state|context)
+  # A session's own number, when there is one, comes before the command.
+  local members="" sub=${1:-}
+  [[ "$sub" != --session ]] || sub=${3:-}
+  case "$sub" in state|context)
     members=$(MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CONFIG_DIR="$(dirname "$CONFIG_FILE")" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" \
       bash "$SELF_DIR/memory-sync.sh" members "$(project_key)" 2>/dev/null </dev/null) ;;
   esac
@@ -1162,7 +1164,7 @@ cmd_projects() {
   # Keys that have memory. A key is also the repo's address, for cloning on a new machine.
   [[ -d "$HOME_DIR/projects" ]] || return 0
   find "$HOME_DIR/projects" -type f \( -name 'CORE.md' -o -path '*/imported/*' -o -path '*/_tasks/*' \) \
-    | sed "s#^$HOME_DIR/projects/##" | grep -vE '/(superseded|_files)/' | sed -n 's#/@.*##p' | sort -u | scope_keys
+    | grep -F "/@$ME/" | sed "s#^$HOME_DIR/projects/##" | grep -vE '/(superseded|_files)/' | sed -n 's#/@.*##p' | sort -u | scope_keys
 }
 
 cmd_search() {
@@ -1207,6 +1209,16 @@ cmd_search() {
   [[ -z "$FRESH" ]] || printf '%s\n' "$FRESH"
   [[ -z "$OTHERS" ]] || printf '%s\n' "$OTHERS"
   return 0
+}
+
+own_only() {
+  # own_only [comma field]: the lines of stdin without other people's memory, which lies
+  # next to the user's own and is searched in the hubs' clones. The path is the whole line
+  # or the given field, a path from qmd.
+  H="$HOME_DIR/projects/" M="/@$ME/" awk -F, -v f="${1:-0}" 'BEGIN { h = ENVIRON["H"]; m = ENVIRON["M"]; if (f) { h = "qmd://memory-3layer/projects/"; gsub(/\./, "-", m); m = tolower(m) } }
+    { s = f ? $f : $0; if (index(s, h) == 1) { r = substr(s, length(h)); i = index(r, "/@")
+        if (f) { r = tolower(r); gsub(/\./, "-", r) }
+        if (i && index(substr(r, i), m) != 1) next } print }'
 }
 
 drop_covered() {
@@ -1263,7 +1275,7 @@ qmd_files() {
     out=$(qmd search "$q" -c memory-3layer --files -n 200) || return 1
     all+="$out"$'\n'
   done < <(yo_queries "$1")
-  printf '%s' "$all" | grep '^#' | sort -s -t, -k2,2nr | awk -F, '!seen[$1]++'
+  printf '%s' "$all" | grep '^#' | own_only 3 | sort -s -t, -k2,2nr | awk -F, '!seen[$1]++'
   return 0
 }
 
@@ -1294,7 +1306,7 @@ search_qmd() {
     prefix="qmd://memory-3layer/projects/$(project_key | qmd_form)/"
     out=$(qmd_files "$*") || return 1
     out=$(printf '%s\n' "$out" | awk -F, -v p="$prefix" '{ s = tolower($3); gsub(/\./, "-", s) } index(s, p) == 1' | head -n "${SEARCH_N:-10}")
-  elif [[ -n "$COVERED" || -n "${MEMORY_3LAYER_SCOPE:-}" ]]; then
+  elif [[ -n "$COVERED" || -n "${MEMORY_3LAYER_SCOPE:-}" || -n "$(find "$STATE_DIR/storages" -maxdepth 1 -name '*.others' -size +0 2>/dev/null | head -n 1)" ]]; then
     out=$(qmd_files "$*") || return 1
     cov=$(printf '%s\n' "$COVERED" | sed "s#^$HOME_DIR/##" | qmd_form | sed 's#^#qmd://memory-3layer/#')
     [[ -n "$COVERED" ]] || cov=""
@@ -1322,7 +1334,7 @@ search_command() {
     local l f
     out=$(while IFS= read -r l; do f=${l%%:*}; [[ "$f" == "$HOME_DIR/projects/"* ]] && in_scope "${f#"$HOME_DIR/projects/"}" && printf '%s\n' "$l"; done <<< "$out")
   fi
-  [[ -z "$out" ]] || printf '%s\n' "$out" | drop_covered
+  [[ -z "$out" ]] || printf '%s\n' "$out" | own_only | drop_covered
 }
 
 plain_patterns() {
@@ -1338,7 +1350,7 @@ plain_files() {
   local n=$1 skip=$2 w; local -a words=() args=(); while IFS= read -r w; do words+=("$w"); done < <(plain_patterns "$3"); shift 3
   for w in "${words[@]}"; do args+=(-e "$w"); done
   for w in "${words[@]}"; do grep -rilE --include='*.md' --exclude='CORE.log.*' --exclude-dir=superseded --exclude-dir=.git --exclude-dir='*.files' --exclude-dir="$skip" -- "$w" "$@" 2>/dev/null; done \
-    | drop_covered | sort | uniq -c | sort -rn | awk -v min="${PLAIN_MIN:-1}" '$1 >= min { $1 = $1; print }' | while read -r cnt f; do
+    | own_only | drop_covered | sort | uniq -c | sort -rn | awk -v min="${PLAIN_MIN:-1}" '$1 >= min { $1 = $1; print }' | while read -r cnt f; do
         printf '%d\t%d\t%s\n' "$cnt" "$(grep -ciE "${args[@]}" -- "$f")" "$f"
       done | sort -t$'\t' -k1,1nr -k2,2nr | head -n "$n" | cut -f3
 }
@@ -1654,7 +1666,7 @@ case "$cmd" in
   search) cmd_search_logged "$@" ;;
   refresh) cmd_refresh "$@" ;;
   hint) cmd_hint ;;
-  guard) MEMORY_3LAYER_SCOPE_HERE="$SCOPE_HERE" MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" guard ;;
+  guard) MEMORY_3LAYER_ME="$ME" MEMORY_3LAYER_SCOPE_HERE="$SCOPE_HERE" MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" guard ;;
   secret) MEMORY_3LAYER_PROJECT_KEY="$(project_key 2>/dev/null)" MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" "$@" ;;
   ''|-h|--help|help) usage ;;
   *) usage >&2; exit 2 ;;
