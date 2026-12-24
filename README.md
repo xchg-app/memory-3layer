@@ -1,6 +1,6 @@
 # memory-3layer
 
-Memory for AI agents: Claude Code, Qwen Code, Codex. The agent remembers what you work on together: decisions, rules, unfinished work. It keeps that memory after a long conversation, the next day, on another computer, and with a different agent. The memory is plain text files that you own and can read. It works for any kind of work: code, texts, research, analytics.
+Memory for AI agents: Claude Code, Qwen Code, Kimi Code, Codex. The agent remembers what you work on together: decisions, rules, unfinished work. It keeps that memory after a long conversation, the next day, on another computer, and with a different agent. The memory is plain text files that you own and can read. It works for any kind of work: code, texts, research, analytics.
 
 [Русская версия](README.ru.md)
 
@@ -28,6 +28,12 @@ qwen plugins marketplace add xchg-app/memory-3layer-qwen-code
 qwen plugins install memory-3layer@memory-3layer
 ```
 
+Kimi Code:
+
+```
+/plugins install https://github.com/xchg-app/memory-3layer-kimi-code
+```
+
 Restart the session. Nothing leaves your computer until you set up a storage. You need bash 4 or newer, git and python3: Linux and WSL have them; macOS needs `brew install bash`. Codex, a manual install and the settings: [INSTALL.md](INSTALL.md).
 
 ## Use
@@ -48,7 +54,7 @@ Commands, for when you need them:
 | `/memory refresh` | Rebuild the search index |
 | `/codemap def\|callers\|outline <name>` | For code: where a function is defined and who calls it |
 
-In Claude Code and Qwen Code these are named `/memory-3layer:recall` and so on.
+In Claude Code and Qwen Code these are named `/memory-3layer:recall` and so on, in Kimi Code `/skill:memory-3layer:recall`.
 
 ## On another computer
 
@@ -100,7 +106,7 @@ Everything is bash: the client is `bin/memory-3layer`, with `bin/memory-*.sh` be
 for t in tests/*-test.sh; do bash "$t"; done
 ```
 
-An annotated tag `vX.Y.Z` releases everything: the tests run, the packages `memory-3layer-claude-code`, `-codex` and `-qwen-code` are published, and a GitHub release is made from the tag. The package repositories are generated, so changes go here.
+An annotated tag `vX.Y.Z` releases everything: the tests run, the packages `memory-3layer-claude-code`, `-codex`, `-qwen-code` and `-kimi-code` are published, and a GitHub release is made from the tag. The package repositories are generated, so changes go here.
 
 ## License
 

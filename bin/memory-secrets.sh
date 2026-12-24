@@ -476,7 +476,7 @@ elif t == "Edit": text = i.get("new_string", "")
 elif t == "MultiEdit": text = "\n".join(e.get("new_string", "") for e in i.get("edits", []))
 elif t == "Bash": text = i.get("command", "")
 else: text = ""
-p = i.get("file_path", "")
+p = i.get("file_path") or i.get("path") or ""   # path: Kimi Code
 real = os.path.realpath(os.path.expanduser(p)) if p else ""
 home = os.path.realpath(os.environ["M_HOME"]); store = os.path.realpath(os.environ["M_STORE"])
 inside = real.startswith(home + os.sep) and real != store and not real.startswith(store + os.sep)

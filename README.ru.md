@@ -1,6 +1,6 @@
 # memory-3layer
 
-Память для ИИ-агентов: Claude Code, Qwen Code, Codex. Агент помнит, над чем вы работаете вместе: решения, правила, незаконченные дела. Память сохраняется после долгого разговора, на следующий день, на другом компьютере и при смене агента. Это обычные текстовые файлы: они ваши, их можно открыть и прочитать. Подходит для любой работы: код, тексты, исследования, аналитика.
+Память для ИИ-агентов: Claude Code, Qwen Code, Kimi Code, Codex. Агент помнит, над чем вы работаете вместе: решения, правила, незаконченные дела. Память сохраняется после долгого разговора, на следующий день, на другом компьютере и при смене агента. Это обычные текстовые файлы: они ваши, их можно открыть и прочитать. Подходит для любой работы: код, тексты, исследования, аналитика.
 
 [English version](README.md)
 
@@ -28,6 +28,12 @@ qwen plugins marketplace add xchg-app/memory-3layer-qwen-code
 qwen plugins install memory-3layer@memory-3layer
 ```
 
+Kimi Code:
+
+```
+/plugins install https://github.com/xchg-app/memory-3layer-kimi-code
+```
+
 Перезапустите сессию. Пока вы не настроите хранилище, ничего не покидает ваш компьютер. Нужны bash 4 или новее, git и python3: в Linux и WSL они есть, на macOS нужен `brew install bash`. Codex, ручная установка и настройки: [INSTALL.md](INSTALL.md).
 
 ## Как пользоваться
@@ -48,7 +54,7 @@ qwen plugins install memory-3layer@memory-3layer
 | `/memory refresh` | Перестроить поисковый индекс |
 | `/codemap def\|callers\|outline <имя>` | Для кода: где определена функция и кто её вызывает |
 
-В Claude Code и Qwen Code они называются `/memory-3layer:recall` и так далее.
+В Claude Code и Qwen Code они называются `/memory-3layer:recall` и так далее, в Kimi Code — `/skill:memory-3layer:recall`.
 
 ## На другом компьютере
 
@@ -100,7 +106,7 @@ memory-3layer sync
 for t in tests/*-test.sh; do bash "$t"; done
 ```
 
-Аннотированный тег `vX.Y.Z` выпускает всё сразу: проходят тесты, публикуются пакеты `memory-3layer-claude-code`, `-codex` и `-qwen-code`, и из тега создаётся релиз на GitHub. Репозитории пакетов генерируются, поэтому изменения вносятся здесь.
+Аннотированный тег `vX.Y.Z` выпускает всё сразу: проходят тесты, публикуются пакеты `memory-3layer-claude-code`, `-codex`, `-qwen-code` и `-kimi-code`, и из тега создаётся релиз на GitHub. Репозитории пакетов генерируются, поэтому изменения вносятся здесь.
 
 ## Лицензия
 

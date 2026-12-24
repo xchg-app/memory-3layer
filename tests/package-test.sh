@@ -93,6 +93,16 @@ out=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Write","tool_i
 case "$out" in *'"permissionDecision":"allow"'*) r=y ;; *) r=n ;; esac; ok "qwen: clean write approved" $r y
 WD=$T/wd; "$ROOT/tools/package.sh" qwen-code "$WD" --dev >/dev/null; ok "qwen: dev builds" $? 0
 ok "qwen: dev marketplace of its own" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$WD/.qwen-plugin/marketplace.json")" memory-3layer-dev
+# kimi-code package. Its hooks run in the plugin's directory and name the project in the JSON.
+K=$T/k; "$ROOT/tools/package.sh" kimi-code "$K" >/dev/null; ok "kimi: builds" $? 0
+ok "kimi: same version" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$K/.kimi-plugin/plugin.json")" "$v"
+ok "kimi: no PATH lookup in skills" "$(grep -rl 'command -v memory-3layer' "$K/skills" | wc -l | tr -d ' ')" 0
+k() { python3 -c 'import json,sys; print(json.dumps(dict({"hook_event_name":"x","session_id":"session_k","cwd":sys.argv[1]}, **json.loads(sys.argv[2])),separators=(",",":")))' "$T/r" "${2:-{\}}" | (cd "$K" && HOME="$T/h" MEMORY_3LAYER_START_WAIT=1 bash hooks/kimi.sh "$1" 2>"$T/err"); echo "rc=$?"; }
+case "$(k start)" in *"Project: github.com/o/r"*) r=y ;; *) r=n ;; esac; ok "kimi: the project is the session's, not the plugin's" $r y
+ok "kimi: secret into memory blocked, the file in path" "$(k guard "{\"tool_name\":\"Write\",\"tool_input\":{\"path\":\"$H/projects/a/CORE.md\",\"content\":\"$FAKE\"}}")" "rc=2"
+k compacted >/dev/null
+case "$(k prompt)" in *"Project: github.com/o/r"*) r=y ;; *) r=n ;; esac; ok "kimi: the context comes back after a compaction" $r y
+ok "kimi: once" "$(k prompt)" "rc=0"
 # publishing
 B=$T/pkg.git; git init -q --bare -b main "$B"
 export MEMORY_3LAYER_PACKAGE_REPO="$B" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t

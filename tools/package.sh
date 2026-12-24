@@ -4,7 +4,7 @@
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-usage() { echo "usage: tools/package.sh <claude-code|codex|qwen-code> <output directory> [--dev]" >&2; exit 2; }
+usage() { echo "usage: tools/package.sh <claude-code|codex|qwen-code|kimi-code> <output directory> [--dev]" >&2; exit 2; }
 
 name="${1:-}"; out="${2:-}"
 [ -n "$name" ] && [ -n "$out" ] || usage
@@ -30,6 +30,10 @@ Then trust the hooks in `/hooks`, and allow writes to the memory directory: see
 qwen plugins marketplace add xchg-app/memory-3layer-qwen-code
 qwen plugins install memory-3layer@memory-3layer
 ```' ;;
+  kimi-code) title="Kimi Code plugin"; manifest=".kimi-plugin/plugin.json"
+    install='```
+/plugins install https://github.com/xchg-app/memory-3layer-kimi-code
+```' ;;
   *) usage ;;
 esac
 
@@ -41,15 +45,18 @@ case "$name" in
   codex)
     client='bash <directory of the Client path in the session context>/'
     naming='Slash commands named below are skills of this plugin: `/recall` is `$recall`, and so on. A `memory-3layer` command means the Client path in the session context.' ;;
+  kimi-code)
+    client='bash <directory of the Client path in the session context>/'
+    naming='Slash commands named below are skills of this plugin: `/recall` is `/skill:memory-3layer:recall`, and so on. A `memory-3layer` command means the Client path in the session context.' ;;
 esac
 
-# Qwen Code auto-loads AGENTS.md where Claude Code loads CLAUDE.md. .claude-docs keeps its
-# name so a repo used by both harnesses shares one L1b.
-if [ "$name" = qwen-code ]; then
-  retarget() { sed -E 's#CLAUDE\.md#AGENTS.md#g; s#Claude Code#Qwen Code#g'; }
-else
-  retarget() { cat; }
-fi
+# Qwen Code and Kimi Code auto-load AGENTS.md where Claude Code loads CLAUDE.md. .claude-docs
+# keeps its name so a repo used by both harnesses shares one L1b.
+case "$name" in
+  qwen-code) retarget() { sed -E 's#CLAUDE\.md#AGENTS.md#g; s#Claude Code#Qwen Code#g'; } ;;
+  kimi-code) retarget() { sed -E 's#CLAUDE\.md#AGENTS.md#g; s#Claude Code#Kimi Code#g'; } ;;
+  *) retarget() { cat; } ;;
+esac
 
 rm -rf "$out"; mkdir -p "$out"
 # the harness files: manifests and hooks. The importer goes where the client looks for it.

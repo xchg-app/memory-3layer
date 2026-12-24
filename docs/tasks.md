@@ -63,7 +63,7 @@ The body always comes through stdin, so an agent can't trip over quoting. That h
 
 Each write takes a lock, scans the body for secrets, and refuses the whole record on a finding.
 
-The session id comes from `CLAUDE_CODE_SESSION_ID`, with `--session` for harnesses that don't set one. Bindings live in `$STATE_DIR`, since they belong to one machine.
+The session id comes from `KIMI_CODE_SESSION_ID` or `CLAUDE_CODE_SESSION_ID`, with `--session` for harnesses that don't set one. Bindings live in `$STATE_DIR`, since they belong to one machine.
 
 The guard blocks direct writes to `_tasks/`, including shell redirects. A mistake is corrected with a new record. The one exception is a `task redact` command for a secret that got through.
 

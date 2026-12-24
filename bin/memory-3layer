@@ -542,7 +542,7 @@ bound_elsewhere() {
   # bound_elsewhere <task> — the project this session is bound to, when the task is
   # active there and not in the project of the current directory. An agent that has
   # stepped into a scratch directory still means the task it works on.
-  local s="${CLAUDE_CODE_SESSION_ID:-}" k t
+  local s="${KIMI_CODE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}" k t
   [[ -n "$1" && "$s" =~ ^[A-Za-z0-9_-]+$ && -f "$STATE_DIR/bindings/$s" ]] || return 1
   IFS=$'\t' read -r k t < "$STATE_DIR/bindings/$s"
   [[ "$t" == "$1" && -f "$(own_dir "$k")/_tasks/$1.md" ]] || return 1

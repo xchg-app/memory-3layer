@@ -39,7 +39,7 @@ CLOSED_BYTES="${TASK_CLOSED_BYTES:-3000}"
 CLOSED_CHARS="${TASK_CLOSED_CHARS:-160}"
 # A line of CORE.md that ends this way was written at the user's word.
 USER_MARK='\[user [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\][[:space:]]*$'
-SESSION="${CLAUDE_CODE_SESSION_ID:-}"
+SESSION="${KIMI_CODE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}"
 
 # No {n} intervals: mawk doesn't take them everywhere.
 # After the session a header may carry more name:value fields (r: and b:, the code revision

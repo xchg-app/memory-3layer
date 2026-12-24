@@ -38,6 +38,14 @@ qwen plugins install memory-3layer@memory-3layer
 
 Restart the session. Inside Qwen Code `memory-3layer` is on `PATH` too. Differences from Claude Code, and how to install from this repository before a release: [docs/qwen.md](docs/qwen.md).
 
+## Kimi Code
+
+```
+/plugins install https://github.com/xchg-app/memory-3layer-kimi-code
+```
+
+Then `/reload` or a new session. `memory-3layer` is not on `PATH`: the session context names the client. Differences from Claude Code: [docs/kimi.md](docs/kimi.md).
+
 ## Manual install
 
 For a machine without the plugin system. It copies files into `~/.claude` (or `$CLAUDE_HOME`) and links the client into `~/.local/bin`.
