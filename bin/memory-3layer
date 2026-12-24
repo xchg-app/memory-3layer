@@ -9,7 +9,7 @@
 #   $MEMORY_3LAYER_HOME       default ~/.local/share/memory-3layer
 #   $MEMORY_3LAYER_SECRETS    default ~/.local/share/memory-3layer-secrets (never synced)
 #   $MEMORY_3LAYER_CONFIG     default ~/.config/memory-3layer/config
-#   $MEMORY_3LAYER_KEY        the project, wherever a command runs (else pin, git remote, path)
+#   $MEMORY_3LAYER_KEY        the project, wherever a command runs (else projects.conf, git remote, path)
 
 set -u
 
@@ -39,6 +39,9 @@ SECRETS_DIR="${MEMORY_3LAYER_SECRETS:-$DATA_ROOT/memory-3layer-secrets}"
 source "$SELF_DIR/memory-lib.sh"
 
 UNASSIGNED=_unassigned
+# Which directory is which project, where a git remote doesn't say it (memory-lib.sh).
+PLACES_HERE="${CONFIG_FILE%/*}/projects.conf"
+# What versions before 11.2 kept a project's key in.
 PIN_FILE=.memory-3layer-key
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/memory-3layer"
 
@@ -95,22 +98,17 @@ read_pin() {
   printf '%s' "$key"
 }
 
-pinned_key() {
-  # The marker is untracked, so a worktree doesn't have it: look in the main checkout
-  # too. Outside git, walk up to $HOME so subdirectories share their project's key.
-  local root=$1 is_git=$2 common up
-  read_pin "$root" && return 0
-  if [[ "$is_git" == 1 ]]; then
-    common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
-    [[ "${common##*/}" == .git ]] && read_pin "${common%/.git}" && return 0
-    return 1
-  fi
-  up=$root
-  while [[ "$up" != "$HOME" && "$up" != / && -n "$up" ]]; do
-    up=${up%/*}; [[ -n "$up" ]] || up=/
-    read_pin "$up" && return 0
+adopt_pin() {
+  # adopt_pin <root> <is it git>: a marker of an older version becomes an entry of
+  # projects.conf on this machine. Outside git it held for the directories below it.
+  local at=$1 key
+  while [[ ! -f "$at/$PIN_FILE" ]]; do
+    [[ "$2" != 1 && "$at" != "$HOME" && "$at" != / && -n "$at" ]] || return 0
+    at=${at%/*}
   done
-  return 1
+  key=$(read_pin "$at") || return 0
+  drop_place "$PLACES_HERE" "" "" "" "$at"
+  add_place "$PLACES_HERE" "$key" path "$at" && rm -f "$at/$PIN_FILE"
 }
 
 follow_redirect() {
@@ -126,6 +124,13 @@ follow_redirect() {
 project_root() {
   local dir=${1:-$PWD}
   git -C "$dir" rev-parse --show-toplevel 2>/dev/null || (cd "$dir" 2>/dev/null && pwd) || die "no such directory: $dir"
+}
+
+main_root() {
+  # The root of the main checkout, for a worktree too: a physical path.
+  local common
+  common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
+  if [[ "${common##*/}" == .git ]]; then (cd "${common%/.git}" && pwd -P); else (cd "$1" && pwd -P); fi
 }
 
 stored_key() {
@@ -152,11 +157,11 @@ sync_cmd() {
 }
 
 project_key() {
-  # In order: the memory the directory is in, a pinned key, the git remote, the path under
-  # $HOME. Each step falls back to the next. A worktree and any subdirectory get the same key as the main checkout.
-  local dir=${1:-$PWD} root url key is_git=0
+  # In order: the memory the directory is in, projects.conf, the git remote, the path under
+  # $HOME. A worktree and any subdirectory get the same key as the main checkout.
+  local dir=${1:-$PWD} root main="" at url="" key is_git=0 rc=0
   # Set by hand, it names the project wherever the command runs: for a directory with
-  # no git and no pin, or a command run from somewhere else.
+  # no git, or a command run from somewhere else.
   if [[ -n "${MEMORY_3LAYER_KEY:-}" ]]; then
     valid_key "$MEMORY_3LAYER_KEY" || die "bad key in MEMORY_3LAYER_KEY: '$MEMORY_3LAYER_KEY'"
     follow_redirect "$MEMORY_3LAYER_KEY"; return
@@ -167,13 +172,19 @@ project_key() {
   if key=$(stored_key "$dir") && { [[ $is_git -eq 0 ]] || ! stored_key "$root" >/dev/null; }; then
     printf '%s' "$key"; return 0
   fi
-  if [[ $is_git -eq 1 ]] && key=$(files_key "$dir"); then
-    follow_redirect "$key"; return
+  at=$(cd "$dir" && pwd -P)
+  if [[ $is_git -eq 1 ]]; then
+    url=$(git -C "$root" remote get-url origin 2>/dev/null)
+    # In a worktree the place is the same directory of the main checkout.
+    main=$(main_root "$root"); at="$main/$(git -C "$dir" rev-parse --show-prefix)"; at=${at%/}
   fi
-  if key=$(pinned_key "$root" "$is_git"); then
-    printf '%s' "$key"; return 0
-  fi
-  url=$(git -C "$root" remote get-url origin 2>/dev/null) || url=""
+  adopt_pin "${main:-$at}" "$is_git"
+  key=$(place_key "$url" "$main" "$at") || rc=$?
+  case $rc in
+    0) valid_key "$key" || die "bad key in projects.conf: '$key'"
+       follow_redirect "$key"; return ;;
+    3) die "no project here: projects.conf lists other directories of the repository $main" ;;
+  esac
   if [[ -n "$url" ]] && key=$(normalize_remote "$url"); then
     :
   else
@@ -189,7 +200,7 @@ project_key() {
 # Every file of memory has one author and lies under that author's @<name>; $ME is this
 # user's name, kept in <home>/.me. own_dir <key> is the user's own memory of a project.
 own_dir() { printf '%s/projects/%s/@%s' "$HOME_DIR" "$1" "$ME"; }
-project_dir() { own_dir "$(project_key "${1:-$PWD}")"; }
+project_dir() { local k; k=$(project_key "${1:-$PWD}") || return 2; own_dir "$k"; }
 identity_file() { printf '%s/identity/@%s/IDENTITY.md' "$HOME_DIR" "$ME"; }
 
 find_me() {
@@ -202,6 +213,7 @@ find_me() {
   n=$(printf '%s' "$n" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9._-' '-' | sed -e 's/^[^a-z0-9]*//')
   ME=${n:-me}
   export MEMORY_3LAYER_ME="$ME"
+  PLACES_HUB="$HOME_DIR/identity/@$ME/projects.conf"
 }
 
 no_author() {
@@ -472,7 +484,7 @@ core_changed() {
   # CORE.md of this project is newer than the copy the last log record was made from.
   # Runs on every tool call, so it only compares two times.
   local core snap
-  core="$(project_dir)/CORE.md"; [[ -f "$core" ]] || return 1
+  core="$(project_dir 2>/dev/null)/CORE.md"; [[ -f "$core" ]] || return 1
   snap="$STATE_DIR/core/$(project_key | cksum | cut -d' ' -f1)"
   [[ ! -f "$snap" || "$core" -nt "$snap" ]]
 }
@@ -491,7 +503,7 @@ cmd_tick_notes() {
     return 0
   fi
   [[ "$event" == PostToolUse ]] || return 0
-  f="$STATE_DIR/notices/$(project_key | cksum | cut -d' ' -f1)"
+  f="$STATE_DIR/notices/$(project_key 2>/dev/null | cksum | cut -d' ' -f1)"
   if [[ -s "$f" ]]; then out=$(paste -sd' ' "$f"); rm -f "$f"; fi
   list=$(take_arrived | paste -sd, - | sed 's/,/, /g')
   [[ -z "$list" ]] || out="${out:+$out }TASKS CHANGED ON ANOTHER MACHINE, brought by sync just now: $list. The task index from the session start doesn't have this. Before continuing one of them, or if it bears on the current work, read it with memory-3layer task show <name>."
@@ -540,6 +552,7 @@ bound_elsewhere() {
 
 tasks() {
   local k
+  project_key >/dev/null || exit 2
   if [[ -z "${MEMORY_3LAYER_KEY:-}" && "${1:-}" == task ]]; then
     case "${2:-}" in log|show|files|close)
       if k=$(bound_elsewhere "${3:-}"); then
@@ -606,7 +619,7 @@ Project: $(project_key)"
   if compgen -G "$pd/imported/*/*.md" >/dev/null; then
     tail+=$'\n\n'"Notes imported from a harness are in $pd/imported/. They are not reviewed: read them when relevant, verify them, and move what still holds into CORE.md."
   fi
-  if files_key "$FILES_DIR/$(project_key)" >/dev/null; then
+  if [[ -d "$FILES_DIR/$(project_key)" ]]; then
     tail+=$'\n\n'"The files of this project are in $FILES_DIR/$(project_key)/. Sync commits them by itself; what the agent knows goes into memory, not there."
   fi
   tail+=$(sync_notes "$pd")
@@ -666,6 +679,14 @@ context_text() {
   # context_text <session> <part: all|project|task|identity|subagent> <source>
   local session=${1:-} part=${2:-all} source=${3:-}
   if [[ "$part" == identity ]]; then context_identity; return; fi
+  local why
+  if ! why=$(project_key 2>&1 >/dev/null); then
+    # The root of a repository of several projects: there is a profile, but no memory to show.
+    [[ "$part" != task ]] || return 0
+    printf 'MEMORY-3LAYER ACTIVE. %s. To work on one of them, open its directory. The rest of memory is found with: memory-3layer search <words>\n' "${why#memory-3layer: }"
+    [[ "$part" == project ]] || identity_text
+    return 0
+  fi
   if [[ "$part" == task ]]; then context_task "$session" "$source"; return; fi
   if [[ "$part" == subagent ]]; then context_subagent; return; fi
   context_core "$(project_dir)" "$(identity_file)" "$session" "$part" "$source"
@@ -819,7 +840,7 @@ cmd_precompact() {
   [[ "$input" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && sid=${BASH_REMATCH[1]}
   [[ "$input" =~ \"trigger\"[[:space:]]*:[[:space:]]*\"([a-z]+)\" ]] && trigger=${BASH_REMATCH[1]}
   [[ "$input" =~ \"transcript_path\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && tp=${BASH_REMATCH[1]}
-  pd=$(project_dir)
+  pd=$(project_dir 2>/dev/null)
   bf="$STATE_DIR/bindings/$sid"
   if [[ -n "$sid" && -f "$bf" ]]; then
     IFS=$'\t' read -r k slug < "$bf"
@@ -1088,26 +1109,34 @@ cmd_rekey() {
 }
 
 cmd_pin() {
-  # pin <key> [dir]: fix this project's key. It takes the existing memory along, and
-  # stays out of the repo's history through .git/info/exclude.
+  # pin <key> [dir]: fix this project's key and take the existing memory along. For a
+  # repository with an origin it holds on every machine of this user, else only here.
   [[ $# -ge 1 ]] || die "usage: pin <key> [dir]"
-  local key=$1 dir=${2:-$PWD} root old exclude res
+  local key=$1 dir=${2:-$PWD} root main old res url
   valid_key "$key" || die "bad key '$key'"
-  root=$(project_root "$dir")
-  ! files_key "$dir" >/dev/null || die "$dir is a project's directory of files, its key is its path"
+  root=$(project_root "$dir"); main=$(main_root "$root")
   ! stored_key "$root" >/dev/null || die "$root is memory itself, its key is its path. To change it: memory-3layer rekey <old key> <new key>"
-  old=$(project_key "$root")
-  printf '%s\n' "$key" > "$root/$PIN_FILE" || die "cannot write $root/$PIN_FILE"
-  if exclude=$(git -C "$root" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null); then
-    mkdir -p "${exclude%/*}"
-    grep -qxF "$PIN_FILE" "$exclude" 2>/dev/null || printf '%s\n' "$PIN_FILE" >> "$exclude"
-  fi
+  old=$(project_key "$root") || exit 2
+  url=$(git -C "$root" remote get-url origin 2>/dev/null)
+  forget_place "$url" "$main"
+  if url=$(normalize_remote "$url"); then add_place "$PLACES_HUB" "$key" repository "$url"
+  else add_place "$PLACES_HERE" "$key" path "$main"; fi || die "cannot write projects.conf"
   res="nothing to move"
   if [[ "$old" != "$key" && -d "$HOME_DIR/projects/$old" ]]; then
     res=$(move_tree "$(own_dir "$old")" "$(own_dir "$key")" "${old//\//_}")
     move_rule "$old" "$key"
   fi
   printf 'pinned %s to %s: %s\n' "$root" "$key" "$res"
+}
+
+forget_place() {
+  # forget_place <origin> <root>: what both lists say of a repository as a whole.
+  drop_place "$PLACES_HERE" "" "$1" "" "$2"; drop_place "$PLACES_HUB" "" "$1" "" "$2"
+}
+
+mail_too() {
+  # Agent mail finds the project by a list of its own.
+  ! command -v xchg >/dev/null 2>&1 || printf '  agent mail (xchg) has its own list, tell it too: cd %s && xchg projects add <name> --dir <directory>\n' "$1"
 }
 
 pick_space() {
@@ -1129,33 +1158,13 @@ pick_space() {
   [[ -n "$SPACE" ]] && valid_key "$SPACE/x" || die "the hub $ADDR names no space. Set it in the hub: memory-3layer hub upgrade <clone dir> --space <host>/<name>"
 }
 
-space_repo() {
-  # space_repo <space>: its directory of files, made a git repository when it is none yet.
-  local dir="$FILES_DIR/$1" has
-  mkdir -p "$dir" || die "cannot create $dir"
-  if [[ -e "$dir/.git" ]]; then
-    has=$(git -C "$dir" config --local --get memory-3layer.space)
-    [[ "$has" == "$1" ]] || die "$dir is a git repository of something else"
-  else
-    git init -q "$dir" && git -C "$dir" symbolic-ref HEAD refs/heads/main && git -C "$dir" config memory-3layer.space "$1" || die "cannot make a repository in $dir"
-  fi
-}
-
-files_key() {
-  # files_key <dir>: the key of the project without code the directory belongs to: the
-  # first directory in the files repository of its space.
-  local space rel
-  space=$(git -C "$1" config --local --get memory-3layer.space 2>/dev/null) && [[ -n "$space" ]] || return 1
-  rel=$(git -C "$1" rev-parse --show-prefix 2>/dev/null); rel=${rel%%/*}
-  [[ -n "$rel" ]] && valid_key "$space/$rel" && printf '%s/%s' "$space" "$rel"
-}
-
 cmd_project() {
   # project new <name> [--hub <space or address>]: a project that is no repository of code:
   # a directory for its files and memory in a hub, under the key <space>/<name>. What is
   # there already is left alone, so it also makes the directory on another machine.
-  # project sync <git address>|off [--hub ...]: where the files of a space are sent.
-  local usage="usage: project new <name> | sync <git address>|off, [--hub <space or address>]" sub=${1:-} arg="" hub="" key conf dir files f ADDR SPACE
+  # project sync <git address> [--hub ...]: where the files of a space are kept. It is written
+  # to projects.conf next to the profile, so the user's other machines follow.
+  local usage="usage: project new <name> | sync <git address>, [--hub <space or address>]" sub=${1:-} arg="" hub="" key conf dir files f k ADDR SPACE
   [[ "$sub" == new || "$sub" == sync ]] || die "$usage"
   shift
   while [[ $# -gt 0 ]]; do
@@ -1171,15 +1180,16 @@ cmd_project() {
     [[ ! "$arg" =~ ://[^/@:]+:[^/@]+@ ]] || die "the address has a password in it: use an ssh key, or [storage <address>] in storage.conf (docs/sync.md)"
     pick_space "$hub"
     dir="$FILES_DIR/$SPACE"
-    if [[ "$arg" == off ]]; then
-      [[ -e "$dir/.git" ]] || die "$dir is not there"
-      git -C "$dir" remote remove origin 2>/dev/null
-      printf 'the files of %s stay on this machine: %s\n' "$SPACE" "$dir"; return 0
-    fi
-    space_repo "$SPACE"
-    git -C "$dir" remote remove origin 2>/dev/null
-    git -C "$dir" remote add origin "$arg" || die "cannot set the address"
-    printf 'the files of %s in %s go to %s from the next sync on\n' "$SPACE" "$dir" "$arg"
+    [[ "$arg" != -* && "$arg" != off ]] || die "$usage"
+    f=$({ files_of "$PLACES_HERE" "$SPACE"; files_of "$PLACES_HUB" "$SPACE"; } | cut -f1 | sort -u)
+    [[ -n "$f" ]] || die "$SPACE has no projects without code yet: memory-3layer project new <name>"
+    while IFS= read -r k; do
+      drop_place "$PLACES_HERE" "$k" "" "" ""; drop_place "$PLACES_HUB" "$k" "" "" ""
+      add_place "$PLACES_HUB" "$k" repository "$arg" "${k##*/}" files || die "cannot write $PLACES_HUB"
+    done <<< "$f"
+    settle_files "$SPACE" || die "cannot set up $dir"
+    printf 'the files of %s in %s go to %s from the next sync on, on your other machines too\n' "$SPACE" "$dir" "$arg"
+    mail_too "$dir"
     return 0
   fi
   [[ "$arg" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "a project's name is lowercase letters, digits and -: '$arg'"
@@ -1205,7 +1215,13 @@ last_updated: $(date -u +%Y-%m-%dT%H:%M:%SZ)
 - Project "$arg", not set up yet. Ask the user and write here: what it answers for, what the agent does by itself, what it asks about first.
 EOF
   fi
-  space_repo "$SPACE"; mkdir -p "$files" || die "cannot create $files"
+  # Listed here first, and in the hub as soon as the repository has an origin.
+  f=$(mkdir -p "$files" && cd "$files" && pwd -P) || die "cannot create $files"
+  if ! files_of "$PLACES_HUB" "$SPACE" | cut -f1 | grep -qxF "$key"; then
+    drop_place "$PLACES_HERE" "$key" "" "" "$f"
+    add_place "$PLACES_HERE" "$key" path "$f" "" files || die "cannot write $PLACES_HERE"
+  fi
+  settle_files "$SPACE" || die "cannot make a repository in $FILES_DIR/$SPACE"
   if [[ -d "$dir/_files" ]]; then
     # Where version 9.2 kept them.
     for f in "$dir"/_files/* "$dir"/_files/.[!.]*; do
@@ -1218,13 +1234,15 @@ EOF
     ! grep -qF _files/ "$dir/CORE.md" || printf 'CORE.md still names _files/: the files are in %s now, correct it\n' "$files"
   fi
   printf '%s\n  files, open sessions here: %s\n  memory: %s, kept in %s\n' "$key" "$files" "$dir" "$ADDR"
+  mail_too "$FILES_DIR/$SPACE"
 }
 
 cmd_unpin() {
-  # unpin [dir]: remove the marker. The key falls back to the remote or the path, and
-  # the memory stays under the pinned key until moved with rekey.
+  # unpin [dir]: the key falls back to the remote or the path, and the memory stays under
+  # the pinned key until moved with rekey.
   local root; root=$(project_root "${1:-$PWD}")
-  rm -f "$root/$PIN_FILE"
+  project_key "$root" >/dev/null || exit 2
+  forget_place "$(git -C "$root" remote get-url origin 2>/dev/null)" "$(main_root "$root")"
   printf 'key of %s is now %s\n' "$root" "$(project_key "$root")"
 }
 
@@ -1255,7 +1273,7 @@ cmd_search() {
     esac
   done
   [[ $# -gt 0 ]] || die "$usage"
-  [[ -z "$here" ]] || key=$(project_key)
+  [[ -z "$here" ]] || key=$(project_key) || exit 2
   search_hubs "$key" "$*"
   [[ -z "$OWN" ]] || printf '%s\n' "${OWN#$'\n'}"
   # A session given another profile does not find the owner's by search either.
@@ -1663,7 +1681,7 @@ memory-3layer — agent memory that belongs to no harness
   pin <key> [dir] / unpin [dir]                 fix a project's key, or go back to remote, then path
   rekey <old key> <new key>                     move memory after a remote changed
   project new <name> [--hub <space>]            a project without code: a directory for files, and memory
-  project sync <git address>|off [--hub <space>]
+  project sync <git address> [--hub <space>]    keep the files of a space in that repository
                                                 send the files of a space's projects there, or keep them here
   projects                                      keys that have memory
   assign <old folder> <key>                     give an unattributed folder its project
@@ -1709,10 +1727,10 @@ case "$cmd" in
         esac ;;
       project)
         in_scope "$(project_key "${2:-$PWD}")" || die "that project is outside this session's MEMORY_3LAYER_SCOPE"
-        project_dir "${2:-$PWD}"; echo ;;
+        project_dir "${2:-$PWD}" || exit 2; echo ;;
       *) die "unknown path '$1'" ;;
     esac ;;
-  key) project_key "${1:-$PWD}"; echo ;;
+  key) project_key "${1:-$PWD}" || exit 2; echo ;;
   task|core|state) tasks "$cmd" "$@" ;;
   context) cmd_context "$@" ;;
   precompact) cmd_precompact ;;

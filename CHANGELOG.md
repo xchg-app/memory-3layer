@@ -1,5 +1,14 @@
 # Changelog
 
+## v11.2.0 — 2026-12-24 — One list of projects, next to the profile
+
+- `projects.conf` says which directory of which repository is which project, where the git remote alone doesn't. It lies next to the profile and travels with it. The format and the search are the same as in xchg, so mail and memory agree on what project a directory is. Several projects in one repository of code are possible now too.
+- A new machine gets the files of projects without code by itself: sync reads the list, makes `~/xchg/files/<space>/` and fetches them. When the repository moves, `project sync <address>` on one machine is enough.
+- `pin` writes to the same list, and for a repository with an origin it holds on all machines of the user. A `.memory-3layer-key` file is taken over into the list on first use, and removed.
+- The root of a repository of several projects, and a directory in it that is not listed, are no project: the session is told so.
+- `project sync off` is gone: the list is common to all machines.
+- After an update from 11.1.0, run `project new <name>` once for each project without code: it adds the project to the list.
+
 ## v11.1.0 — 2026-12-23 — Projects without code
 
 - `memory-3layer project new <name>` makes a project without code: books and films, purchases, a household. It gets a directory for the user's files, `~/xchg/files/<space>/<name>/`, where its sessions are opened, and memory in a hub, like any project. It takes the place of `area new`, and run for an area made before, it moves the files out of `_files/`.

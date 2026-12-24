@@ -40,7 +40,9 @@ ROUTING_CONF="$DATA/routing.conf"
 ME="${MEMORY_3LAYER_ME:?}"
 STORES="$STATE/storages"
 # Files of projects without code: one git repository per space.
-FILES="${MEMORY_3LAYER_FILES:-$HOME/xchg/files}"
+FILES_DIR="${MEMORY_3LAYER_FILES:-$HOME/xchg/files}"
+PLACES_HERE="$CONFIG_DIR/projects.conf"
+PLACES_HUB="$DATA/identity/@$ME/projects.conf"
 # A file over this size is not committed there: git hostings refuse it, and history keeps it.
 FILES_BYTES=${MEMORY_3LAYER_FILES_BYTES:-50000000}
 SECRETS="${MEMORY_3LAYER_SECRETS:-${XDG_DATA_HOME:-$HOME/.local/share}/memory-3layer-secrets}"
@@ -1579,12 +1581,20 @@ sync_store() {
 # --- files of projects without code -------------------------------------------
 
 file_repos() {
-  # Their repositories: <FILES>/<space>/, marked by `project new`.
-  local r
-  [[ -d "$FILES" ]] || return 0
-  find "$FILES" -mindepth 2 -maxdepth 6 -type d -name .git -prune | sort | while IFS= read -r r; do
-    [[ -z "$(git -C "${r%/.git}" config --local --get memory-3layer.space 2>/dev/null)" ]] || printf '%s\n' "${r%/.git}"
-  done
+  # Their repositories, one per space, for the projects projects.conf marks with files = yes.
+  local s
+  while IFS= read -r s; do [[ -z "$s" || ! -e "$FILES_DIR/$s/.git" ]] || printf '%s\n' "$FILES_DIR/$s"; done < <(files_spaces)
+}
+
+sync_all_files() {
+  # After the storages: the list of these projects comes with the profile.
+  local s rc=0
+  while IFS= read -r s; do
+    [[ -n "$s" ]] || continue
+    if settle_files "$s" </dev/null; then sync_files "$FILES_DIR/$s" </dev/null || rc=1
+    else printf 'memory-3layer: cannot set up %s\n' "$FILES_DIR/$s" >&2; rc=1; fi
+  done < <(files_spaces)
+  return $rc
 }
 
 files_state() {
@@ -1638,7 +1648,7 @@ commit_files() {
 
 exchange_files() {
   local b list k space
-  space=$(r config --local --get memory-3layer.space)
+  space=${R#"$FILES_DIR"/}
   if ! ADDR=$(r remote get-url origin 2>/dev/null); then ADDR=$R; files_done; return 0; fi
   if has_password "$ADDR"; then ADDR=$R; files_state fail "the address of origin has a password in it"; return 1; fi
   if ! net_git -C "$R" fetch -q origin; then
@@ -1670,13 +1680,13 @@ exchange_files() {
 # --- commands -----------------------------------------------------------------
 
 cmd_sync() {
-  local failed=0 addr repo
+  local failed=0 addr
   [[ "$MODE" == pull ]] || { mkdir -p "$STATE"; touch "$STATE/last-sync"; }
   load_conf
-  while IFS= read -r repo; do sync_files "$repo" </dev/null || failed=1; done < <(file_repos)
   mapfile -t stores < <(all_stores)
   if [[ ${#stores[@]} -eq 0 ]]; then
     forget_hubs
+    sync_all_files || failed=1
     say "No storage configured. Set one with: memory-3layer sync init <address>"
     return $failed
   fi
@@ -1688,6 +1698,7 @@ cmd_sync() {
     sync_store "$addr" || failed=1
   done
   forget_hubs
+  sync_all_files || failed=1
   if [[ $QUIET -eq 0 && ${#ARRIVED[@]} -gt 0 ]]; then
     echo "Tasks changed on another machine:"
     printf '%s\n' "${ARRIVED[@]}" | awk -F'\t' '{ printf "  %s: %s (%s)\n", $1, $2, $3 }'
@@ -1705,7 +1716,7 @@ cmd_tick() {
     age=$(( $(date +%s) - $(mtime "$stamp") ))
     if (( age < TICK_SECONDS )); then
       (( age >= min )) || return 0
-      [[ -n "$(find "$DATA" "$FILES" -name .git -prune -o -newer "$stamp" -print -quit 2>/dev/null)" ]] || return 0
+      [[ -n "$(find "$DATA" "$FILES_DIR" -name .git -prune -o -newer "$stamp" -print -quit 2>/dev/null)" ]] || return 0
     fi
   fi
   mkdir -p "$STATE"; touch "$stamp"

@@ -50,6 +50,7 @@ A key of the form `local/<path>` belongs to one machine. The client does not sen
     contacts.md                           members: login, name, contact (same format as a mail hub)
     aliases.tsv                           project key renames
     identity/@<login>/IDENTITY.md         the member's profile; only in the hub that member keeps it in
+    identity/@<login>/projects.conf       which directory of which repository is which project, for that member
     projects/<key>/@<login>/
       CORE.md                             knowledge about the project, current state
       CORE.log.YYYY-MM.md                 its changes with the code revision

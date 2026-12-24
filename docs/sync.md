@@ -95,15 +95,31 @@ Each `write` line names one more hub that gets the user's own memory of the proj
 ## Files of projects without code
 
     memory-3layer project new culture                 # a directory for files, and memory
-    memory-3layer project sync <git address>          # send the files there; off: keep them here
+    memory-3layer project sync <git address>          # keep the files in that repository
 
 - `~/xchg/files/<space>/` (`MEMORY_3LAYER_FILES` in the config for another place than `~/xchg/files`) is one git repository for all projects of a space, and each project is a directory in it. A repository per project does not have to be made by hand, and private and work files stay apart as their spaces do.
-- Sync commits what changed, so there is a history even with nowhere to send it. `project sync <address>` sets `origin`, and from then on it fetches, merges and pushes as well. The address is set once on every machine, and access to it is configured as for a storage (below).
+- Sync commits what changed, so there is a history even with nowhere to send it. `project sync <address>` names a repository, and from then on sync fetches, merges and pushes as well. The address is written to `projects.conf` (below), so it is named once: the user's other machines make the directory, and follow when the address changes. Access to it is each machine's own, by ssh key or credential helper.
 - It is an ordinary repository. When two machines changed the same place, sync leaves it as it was and tells the session, which merges it with git.
 - A file with a secret in it, or over 50 MB (`MEMORY_3LAYER_FILES_BYTES`), is not committed, and the session is told. A repository cloned inside is left out: it has its own home.
-- Another machine that has the project's memory gets the directory with `project new <name>`: what is there already is left alone.
 - A project that several people work on needs a repository of its own: move the files there and the memory with `rekey`.
 - `_files/`, where 9.2 to 11.0 kept such files inside memory, is still synced. `project new <name>` moves it out.
+
+## projects.conf: which directory is which project
+
+A project's key is its git remote. What a remote doesn't say is listed in `projects.conf`:
+
+    [project xchg.app/alice/culture]
+    repository = https://github.com/alice/files.git
+    directory  = culture
+    files      = yes
+
+- `<home>/identity/@<me>/projects.conf` travels with the profile, to every machine of its user. `~/.config/memory-3layer/projects.conf` is for this machine only and comes first. There `path = <absolute path>` stands in place of `repository`, for a repository with no origin or a directory outside git.
+- `repository` is compared with `origin` without the scheme, login, port, `.git` and letter case. `directory` is counted from the root of the repository; without it the entry is about the whole repository.
+- A directory below a listed one belongs to that project, and the longest entry wins. A repository split into directories is no project itself, nor is a directory in it that is not listed. A repository cloned inside keeps its own key.
+- `files = yes` marks a project without code: sync keeps its repository in `~/xchg/files/<space>/` and commits there. It never commits in any other repository.
+- `project new`, `project sync`, `pin` and `unpin` write the file. Several projects in one repository of code are added by hand.
+- Repositories themselves hold no settings, so a foreign one can't pass for a project of the user's.
+- xchg has the same format and the same search, with a list of its own in its hub: a project added or moved here is to be added there too.
 
 ## Other people's memory
 

@@ -51,21 +51,43 @@ ok "MEMORY_3LAYER_KEY wins anywhere" "$(MEMORY_3LAYER_KEY=x/set m key "$T")" x/s
 MEMORY_3LAYER_KEY=../x m key "$T" >/dev/null 2>&1; ok "MEMORY_3LAYER_KEY must be a valid key" $? 2
 ok "pin reaches a worktree" "$(m key "$T/wt")" my/pinned
 ok "pin carries the memory" "$(cat "$PB/projects/my/pinned/@tester/CORE.md")" state
-ok "marker stays out of git" "$(git -C "$R" status --porcelain | grep -c memory-3layer-key)" 0
-for bad in '../evil' '/abs' 'a//b' ''; do
-  printf '%s\n' "$bad" > "$R/.memory-3layer-key"
-  ok "bad pin [$bad] falls back to remote" "$(m key "$R" 2>/dev/null)" github.com/o/r
-done
+ok "pin leaves nothing in the repository" "$(git -C "$R" status --porcelain | wc -l | tr -d ' ')" 0
+git clone -q "$R" "$T/again" 2>/dev/null; git -C "$T/again" remote set-url origin "ssh://git@GITHUB.com:22/O/r.git"
+ok "pin holds for another clone, however its address is spelled" "$(m key "$T/again")" my/pinned
+PC="$PB/identity/@tester/projects.conf"; cp "$PC" "$T/pin.conf"
+cat > "$PC" <<'EOF'
+# one repository, two projects
+[project my/a]
+repository = https://github.com/o/r.git
+directory  = a/
+
+[project my/ab]
+repository = github.com/o/r
+directory  = ./a/b
+EOF
+mkdir -p "$R/abc"
+ok "directory: the longest entry wins" "$(m key "$R/a") $(m key "$R/a/b")" "my/a my/ab"
+ok "directory: in a worktree" "$(mkdir -p "$T/wt/a/b"; m key "$T/wt/a/b")" my/ab
+m key "$R/abc" >/dev/null 2>&1; ok "directory: one that is not listed is no project" $? 2
+c=$(cd "$R/abc" && m context </dev/null 2>&1); case "$c" in *"no project here"*) c=told ;; esac; ok "directory: the session is told so" "$c" told
+(cd "$R" && m task list >/dev/null 2>&1); ok "directory: no task without a project" $? 2
+cp "$T/pin.conf" "$PC"
 m unpin "$R" >/dev/null
 ok "unpin falls back to remote" "$(m key "$R")" github.com/o/r
 ok "remote still works from a worktree" "$(m key "$T/wt")" github.com/o/r
 m pin bad//key "$R" >/dev/null 2>&1; ok "pin refuses a bad key" $? 2
-ok "refused pin writes nothing" "$(test -e "$R/.memory-3layer-key"; echo $?)" 1
+for bad in '../evil' '/abs' ''; do
+  printf '%s\n' "$bad" > "$R/.memory-3layer-key"
+  ok "old marker: bad [$bad] is ignored" "$(m key "$R" 2>/dev/null)" github.com/o/r
+done
+echo my/old > "$R/.memory-3layer-key"
+ok "old marker: taken over into projects.conf" "$(m key "$T/wt"):$(test -e "$R/.memory-3layer-key"; echo $?):$(m key "$R/a")" my/old:1:my/old
+m unpin "$R" >/dev/null
 m pin my/plain "$HOME/p/plain" >/dev/null
 ok "pin without git" "$(m key "$HOME/p/plain")" my/plain
 mkdir -p "$HOME/p/plain/sub"
 ok "pin without git, from a subdir" "$(m key "$HOME/p/plain/sub")" my/plain
-rm "$HOME/p/plain/.memory-3layer-key"
+m unpin "$HOME/p/plain" >/dev/null
 ok "no git, no pin: falls back to path" "$(m key "$HOME/p/plain")" local/p/plain
 
 # --- rekey ---

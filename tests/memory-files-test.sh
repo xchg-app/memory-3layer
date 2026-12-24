@@ -21,7 +21,7 @@ log() { git -C "$(F "$1" .)" log --all --format= --name-only | sort -u | tr '\n'
 mkdir -p "$T"/{init,a,b}
 git init -q --bare -b main "$T/hub.git"; git clone -q "$T/hub.git" "$T/clone" 2>/dev/null
 on init hub init "$T/clone" --space hub.example/alice >/dev/null; git -C "$T/clone" push -q origin main
-for m in a b; do mkdir -p "$(dirname "$(conf $m)")"; printf 'default = none\n[storage %s]\nlogin = alice\n' "$T/hub.git" > "$(conf $m)"; on $m sync --quiet; done
+for m in a b; do mkdir -p "$(dirname "$(conf $m)")"; printf 'default = none\nidentity = %s\n[storage %s]\nlogin = alice\n' "$T/hub.git" "$T/hub.git" > "$(conf $m)"; on $m sync --quiet; done
 
 r=$(on a project new culture); has "new: says where to work" "$r" "open sessions here: $T/a/xchg/files/hub.example/alice/culture"
 has "new: memory begins with a brief" "$(cat "$(mem a culture CORE.md)")" 'Project "culture", not set up yet'
@@ -45,8 +45,8 @@ git init -q --bare -b main "$T/files.git"
 on a project sync "https://u:p@h/x.git" >/dev/null 2>&1; ok "sync: no password in the address" $? 2
 on a project sync "$T/files.git" >/dev/null; on a sync --quiet
 ok "sync: sent" "$(git -C "$T/files.git" show main:culture/films/seen.md)" Stalker
-on b sync --quiet; on b project new culture >/dev/null; on b project sync "$T/files.git" >/dev/null; on b sync --quiet
-ok "sync: the other machine has files and memory" "$(cat "$(F b culture)/films/seen.md"):$(test -f "$(mem b culture CORE.md)"; echo $?)" Stalker:0
+on b sync --quiet
+ok "sync: the other machine gets files and memory by itself" "$(cat "$(F b culture)/films/seen.md"):$(test -f "$(mem b culture CORE.md)"; echo $?)" Stalker:0
 echo Mirror >> "$(F b culture)/films/seen.md"; rm -f "$(F b culture)/none"; on b sync --quiet; on a sync --quiet
 ok "sync: an edit comes back" "$(tr '\n' ' ' < "$(F a culture)/films/seen.md")" "Stalker Mirror "
 echo "from a" > "$(F a culture)/films/seen.md"; echo "from b" > "$(F b culture)/films/seen.md"
@@ -55,8 +55,13 @@ ok "conflict: the file is as it was, with no marks" "$(cat "$(F b culture)/films
 has "conflict: the session is told what to run" "$(cd "$(F b culture)" && printf '{"hook_event_name":"PostToolUse","session_id":"s"}' | on b sync tick 9999)" "git merge --allow-unrelated-histories origin/main"
 ( cd "$(F b .)" && git merge -q --allow-unrelated-histories origin/main >/dev/null 2>&1; on b sync --quiet; printf 'both\n' > culture/films/seen.md; git add -A; git -c user.name=t -c user.email=t@t commit -qm merged )
 on b sync --quiet; on a sync --quiet; ok "conflict: merged by hand, it travels" "$(cat "$(F a culture)/films/seen.md")" both
-on a project sync off >/dev/null; echo "only a" > "$(F a culture)/a.md"; on a sync --quiet
-ok "off: committed here, not sent" "$(log a | grep -c a.md):$(git -C "$T/files.git" ls-tree -r --name-only main | grep -c a.md)" 1:0
+ok "key: on the other machine" "$(cd "$(F b culture)" && on b key)" hub.example/alice/culture
+on b key "$(F b .)" >/dev/null 2>&1; ok "key: the root is no project" $? 2
+on b project new music >/dev/null; echo Bach > "$(F b music)/m.md"; on b sync --quiet; on a sync --quiet
+ok "new on one machine reaches the other" "$(cat "$(F a music)/m.md"):$(on a key "$(F a music)")" Bach:hub.example/alice/music
+git clone -q --bare "$T/files.git" "$T/moved.git"; on a project sync "$T/moved.git" >/dev/null; on a sync --quiet; on b sync --quiet
+ok "moved: the other machine follows" "$(git -C "$(F b .)" remote get-url origin):$(on b key "$(F b culture)")" "$T/moved.git:hub.example/alice/culture"
+echo "only a" > "$(F a culture)/a.md"
 
 # Files kept in _files by 9.2 move out, and nothing there is overwritten.
 mkdir -p "$(mem a culture _files)"; echo works > "$(mem a culture _files/works.md)"; echo other > "$(mem a culture _files/a.md)"
