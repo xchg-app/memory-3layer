@@ -22,6 +22,7 @@ def a(*c): return {"type": "assistant", "cwd": repo, "message": {"role": "assist
 run = lambda c: {"type": "tool_use", "name": "Bash", "input": {"command": c}}
 put(".claude/projects/x/aaaaaaaa-1.jsonl", [u("choose a database"), a({"type": "text", "text": "sqlite\ntoken " + fake}), u("agreed")])
 put(".claude/projects/x/bbbbbbbb-1.jsonl", [u("do it"), a(run("memory-3layer task open x")), u("go on")])
+put(".qwen/projects/x/ffffffff-1.jsonl", [u("mail"), a({"type": "tool_use", "name": "CodeMode", "input": {"code": "await tools.Bash({command: `memory-3layer task open y <<'EOF'`})"}}), u("go on")])
 put(".claude/projects/x/cccccccc-1.jsonl", [u("one question")])
 put(".qwen/projects/x/chats/dddddddd-1.jsonl", [{"type": "user", "cwd": repo, "message": {"parts": [{"text": q}]}} for q in ("first", "second")])
 k = ".kimi-code/sessions/w/session_eeeeeeee-1/"
@@ -31,6 +32,7 @@ PY
 out=$(m sessions)
 ok "a session with no trace is listed" "$(has "$out" aaaaaaaa)" y
 ok "one that opened a task is not" "$(has "$out" bbbbbbbb)" n
+ok "nor one that did it from a script of its harness" "$(has "$out" ffffffff)" n
 ok "nor one with a single question" "$(has "$out" cccccccc)" n
 ok "qwen's and kimi's are read" "$(has "$out" dddddddd)$(has "$out" eeeeeeee)" yy
 ok "the project is known" "$(printf '%s\n' "$out" | grep -c 'github.com/o/r')" 3

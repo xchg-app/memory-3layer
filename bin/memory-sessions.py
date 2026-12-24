@@ -14,7 +14,7 @@ CLIENT = os.environ["MEMORY_3LAYER_CLIENT"]
 MIN_TURNS = 2          # one question is no work to keep
 IDLE = 3600            # a session younger than this may still be going on
 RECENT = 14 * 86400    # what a session start speaks of
-VERSION = 1           # of the index: raise it when reading changes
+VERSION = 2           # of the index: raise it when reading changes
 TRACE_CMD = re.compile(r"\b(task\s+(open|log|close)|core\s+stash)\s")
 TRACE_FILE = re.compile(r"(/CORE[^/]*\.md|/IDENTITY\.md|/SESSION\.md)$")
 NOISE = ("<command", "<local-command", "<system-reminder", "<task-notification", "<bash-", "<notification", "<hook_result",
@@ -99,7 +99,9 @@ def is_trace(tool, args):
         return False
     if tool in ("Write", "Edit", "MultiEdit", "write_file", "edit"):
         return bool(TRACE_FILE.search(str(args.get("file_path") or args.get("path") or "").replace("\\", "/")))
-    return bool(TRACE_CMD.search(str(args.get("command") or "")))
+    code = str(args.get("code") or "")   # Qwen Code's CodeMode: a script that calls the tools
+    return bool(TRACE_CMD.search(str(args.get("command") or code))
+                or re.search(r"tools\.(Write|Edit)\(\{[^}]*?/(CORE|IDENTITY)\.md", code))
 
 
 def read(app, path):
