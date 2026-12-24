@@ -105,7 +105,7 @@ record_id() { printf '%s-%s' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(od -An -N2 -tx1
 
 append() {
   # append <file> <type> <body>
-  local s=${SESSION:0:8}
+  local s=${SESSION#session_}; s=${s:0:8}   # Kimi Code: session_<uuid>
   # by:hook marks a record the pre-compaction hook wrote, not the agent.
   printf '## %s %s s:%s%s%s\n%s\n\n' "$(record_id)" "$2" "${s:--}" "${MEMORY_3LAYER_REV:+ $MEMORY_3LAYER_REV}" "${MEMORY_3LAYER_BY:+ by:$MEMORY_3LAYER_BY}" "$3" >> "$1"
 }
@@ -766,7 +766,7 @@ core_log() {
   # knowledge can be followed against the code. Prints nothing: a notice for the agent
   # goes to a file the next hook reads.
   [[ -f "$CORE" ]] || return 0
-  local id snap sum d gone file s=${SESSION:0:8}
+  local id snap sum d gone file s=${SESSION#session_}; s=${s:0:8}
   id=$(printf '%s' "$KEY" | cksum | cut -d' ' -f1); snap="$STATE/core/$id"
   mkdir -p "$STATE/core"
   if [[ ! -f "$snap" ]]; then cp "$CORE" "$snap"; return 0; fi

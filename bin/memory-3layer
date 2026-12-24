@@ -512,6 +512,18 @@ cmd_tick_notes() {
   printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"%s"}}\n' "$(json_escape "$out")"
 }
 
+cmd_sessions() {
+  # Sessions that left nothing in memory: memory-sessions.py reads the harnesses' own records.
+  local k
+  command -v python3 >/dev/null 2>&1 || die "sessions needs python3"
+  case "${1:-}" in
+    --here) k=$(project_key) || exit 2; set -- list --project "$k" ;;
+    # A session in "no project" is one of an app's scratch directory: "misc" hears of those.
+    hint) k=$(project_key 2>/dev/null) || return 0; set -- hint "$k"; [[ "$k" != */misc ]] || set -- hint "$k" "" ;;
+  esac
+  MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CLIENT="$SELF_DIR/memory-3layer" python3 -I "$SELF_DIR/memory-sessions.py" "$@"
+}
+
 cmd_hint() {
   # PreToolUse hook on writing a file: a write into the harness's own memory is let through,
   # and the agent is told once a session that this memory stays on the machine.
@@ -623,6 +635,7 @@ Project: $(project_key)"
     tail+=$'\n\n'"The files of this project are in $FILES_DIR/$(project_key)/. Sync commits them by itself; what the agent knows goes into memory, not there."
   fi
   tail+=$(sync_notes "$pd")
+  local left; left=$(cmd_sessions hint 2>/dev/null) && [[ -n "$left" ]] && tail+=$'\n\n'"$left"
   if [[ "$part" == project && "$CONTEXT_CHARS" =~ ^[1-9][0-9]*$ ]]; then
     chars "$head$tail"; room=$((CONTEXT_CHARS - REPLY - 2))
     (( room >= 1500 )) || room=1500
@@ -1688,6 +1701,7 @@ memory-3layer — agent memory that belongs to no harness
   search [--here] [-n N] <query>                search own memory, and other members' in a hub
   search --misses [N]                           the last searches that found nothing
   refresh [--debounce]                          rebuild the search index
+  sessions [--here] | show <id> | done <id>     sessions that left nothing in memory; the talk of one; mark as gone through
   hooks [--days N]                              what the hooks did on this machine: runs, failures, what followed each compaction
   guard                                         PreToolUse hook: block secrets, allow the data dir
   hint                                          PreToolUse hook: a word on writing into the harness's own memory
@@ -1755,6 +1769,7 @@ case "$cmd" in
   search) cmd_search_logged "$@" ;;
   refresh) cmd_refresh "$@" ;;
   hint) cmd_hint ;;
+  sessions) cmd_sessions "$@" ;;
   guard) MEMORY_3LAYER_ME="$ME" MEMORY_3LAYER_SCOPE_HERE="$SCOPE_HERE" MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" guard ;;
   secret) MEMORY_3LAYER_PROJECT_KEY="$(project_key 2>/dev/null)" MEMORY_3LAYER_HOME="$HOME_DIR" MEMORY_3LAYER_SECRETS="$SECRETS_DIR" exec bash "$SELF_DIR/memory-secrets.sh" "$@" ;;
   ''|-h|--help|help) usage ;;

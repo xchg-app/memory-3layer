@@ -1,5 +1,11 @@
 # Changelog
 
+## v11.4.0 — 2026-12-24 — Sessions that left nothing in memory
+
+- `memory-3layer sessions` lists the sessions on this machine that left nothing in memory: Claude Code, Qwen Code, Kimi Code, and under WSL the desktop apps in the Windows profile. `sessions show <id>` gives the talk without lines that hold secrets, `sessions done <id>` takes it off the list.
+- A session start says when recent sessions of its project left nothing in memory. The agent goes through them after the user's request, records the outcome and not the talk, and asks before recording anything personal. Sessions of no project are named in the project `misc`.
+- Fixed: in task journals all sessions of Kimi Code had the same short id.
+
 ## v11.3.0 — 2026-12-24 — Kimi Code
 
 - Memory works in Kimi Code: `/plugins install https://github.com/xchg-app/memory-3layer-kimi-code`. The session starts with the project, its tasks and the profile, a task is bound to the session, and a write of a secret into memory is blocked.

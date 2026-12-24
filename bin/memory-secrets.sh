@@ -630,6 +630,7 @@ case "$cmd" in
   scan) cmd_scan "$@" ;;
   adopt) cmd_adopt "$@" ;;
   guard) cmd_guard ;;
+  lines) scan_text | cut -f1 | sort -un ;;   # numbers of the lines on stdin that hold a secret
   ''|-h|--help|help) usage ;;
   *) usage >&2; exit 2 ;;
 esac

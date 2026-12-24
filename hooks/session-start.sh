@@ -16,6 +16,8 @@ input=""
 exec </dev/null
 
 ( bash "$BIN" refresh --debounce >/dev/null 2>&1 & )
+# Which sessions left nothing in memory: read for the next start, this one uses the last result.
+( bash "$BIN" sessions scan >/dev/null 2>&1 & )
 # Latest data first, but the context does not wait for it longer than this: on a slow
 # network the sync outran the hook's time limit, the harness ended the hook, and the
 # session got no context at all. Past the limit the sync goes on in the background.

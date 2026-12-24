@@ -24,4 +24,4 @@ and `/plugins install /tmp/memory-3layer-kimi`. Then `/reload` or a new session.
 - A hook can block a call but not approve one, so Kimi may ask before a write to the memory directory.
 - `bin/` isn't on `PATH`. The session context names the client, and skills use that path.
 - Skills are named `/skill:memory-3layer:recall`, and so on. The repo entry file is `AGENTS.md`.
-- There is no importer for sessions or memory of Kimi yet.
+- There is no importer for the memory of Kimi yet.
