@@ -1,5 +1,11 @@
 # Changelog
 
+## v11.3.0 — 2026-12-24 — Kimi Code
+
+- Memory works in Kimi Code: `/plugins install https://github.com/xchg-app/memory-3layer-kimi-code`. The session starts with the project, its tasks and the profile, a task is bound to the session, and a write of a secret into memory is blocked.
+- After a compaction Kimi drops the memory context. The plugin gives it back, with the state of the task, with the user's next message.
+- What differs from Claude Code, including what a subagent is not given, is in `docs/kimi.md`.
+
 ## v11.2.0 — 2026-12-24 — One list of projects, next to the profile
 
 - `projects.conf` says which directory of which repository is which project, where the git remote alone doesn't. It lies next to the profile and travels with it. The format and the search are the same as in xchg, so mail and memory agree on what project a directory is. Several projects in one repository of code are possible now too.
