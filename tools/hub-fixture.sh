@@ -71,9 +71,15 @@ core bob github.com/acme/api
 as bob "$B" b1 task open search-index <<< 'Rebuild the search index after the mongo move.' >/dev/null
 as bob "$B" b1 task log search-index note <<< 'The index reads events by the TTL field, so it depends on the legacy index.' >/dev/null
 
-HOME="$W/alice" bash "$BIN" sync --quiet
-HOME="$W/bob" bash "$BIN" sync --quiet
-HOME="$W/alice" bash "$BIN" sync --quiet
+# The hub is shared, so what goes there for the first time needs each member's word.
+send() { local who=$1 k; shift; HOME="$W/$who" bash "$BIN" sync --quiet; for k in "$@"; do HOME="$W/$who" bash "$BIN" sync --publish "$k" >/dev/null; done; }
+send alice identity github.com/acme/api gitlab.example.com/group/sub/tools
+send bob github.com/acme/api
+send alice
+
+for f in identity/@alice/IDENTITY.md projects/gitlab.example.com/group/sub/tools/@alice/CORE.md projects/github.com/acme/api/@alice/CORE.md projects/github.com/acme/api/@bob/_tasks/search-index.md; do
+  git -C "$out/hub.git" cat-file -e "main:$f" 2>/dev/null || { echo "missing from the hub: $f" >&2; exit 1; }
+done
 
 echo "$out/hub.git"
 git -C "$out/hub.git" ls-tree -r --name-only main
