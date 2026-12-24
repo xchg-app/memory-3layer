@@ -1,5 +1,9 @@
 # Changelog
 
+## v11.4.1 — 2026-12-24 — Sessions of Qwen Code
+
+- Fixed: `sessions` named a session of Qwen Code as one that left nothing in memory when its agent had written there from a CodeMode script.
+
 ## v11.4.0 — 2026-12-24 — Sessions that left nothing in memory
 
 - `memory-3layer sessions` lists the sessions on this machine that left nothing in memory: Claude Code, Qwen Code, Kimi Code, and under WSL the desktop apps in the Windows profile. `sessions show <id>` gives the talk without lines that hold secrets, `sessions done <id>` takes it off the list.
