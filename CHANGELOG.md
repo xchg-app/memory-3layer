@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v11.5.0 — 2026-12-25 — Log of sessions
 
 - An optional log of sessions, off by default: what the user said, with the end of the answer they replied to, and which calls failed and what worked instead. A script appends it as the session goes on; it stays on this machine, outside memory, and no agent is given it. Turn it on with `SESSION_LOG=on`: `docs/sessions.md`.
 - `sessions show` leaves out a private key whole, not only its first line.
