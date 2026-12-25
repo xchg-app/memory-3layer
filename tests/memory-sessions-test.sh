@@ -42,5 +42,33 @@ ok "a session start speaks of them" "$(has "$(cd "$T/r" && m context </dev/null)
 m sessions done aaaa dddd eeee
 ok "done takes them off the list" "$(m sessions)" "0 sessions left nothing in memory."
 ok "and out of the session start" "$(has "$(cd "$T/r" && m context </dev/null)" 'left nothing')" n
+
+# The log: what was said and what failed, appended as the session goes on.
+export SESSION_LOG=on; L=$HOME/.local/share/memory-3layer-sessions/github.com/o/r
+S=$HOME/.claude/projects/x/99999999-1.jsonl
+say() { python3 - "$S" "$T/r" "$FAKE" "$@" <<'PY'
+import json, sys
+path, repo, fake, part = sys.argv[1:]
+def row(t, c, **k): return dict({"type": t, "cwd": repo, "timestamp": "2026-12-25T10:00:00.000Z", "message": {"role": t, "content": c}}, **k)
+call = lambda i, c: row("assistant", [{"type": "tool_use", "id": i, "name": "Bash", "input": {"command": c}}])
+back = lambda i, c, bad=False: row("user", [{"type": "tool_result", "tool_use_id": i, "content": c, "is_error": bad}])
+rows = {"one": [row("user", "deploy it, the password is Autumn2024x"), call("1", "make deploy HOST=a KEY=x"), back("1", "Exit code 2\nno such host\n" + fake, True),
+                call("2", "grep nothing file"), back("2", "Exit code 1", True), row("assistant", [{"type": "text", "text": "shall I use host b?"}])],
+        "two": [row("user", "yes, always b"), call("3", "make deploy HOST=b KEY=x")],
+        "three": [back("3", "deployed")]}[part]
+with open(path, "a") as f: f.write("".join(json.dumps(r) + "\n" for r in rows))
+PY
+}
+say one; m sessions log 99999999-1; F=$(ls "$L"/*99999999* 2>/dev/null)
+ok "the log takes what was said and what failed" "$(grep -c '"said"' "$F")$(grep -c '"error"' "$F")" 11
+ok "without the token and the password in plain words" "$(grep -cE "$FAKE|Autumn2024x" "$F")" 0
+say two; say three; printf '{"type":"user","cwd":"x","mess' >> "$S"; m sessions log 99999999-1; m sessions log 99999999-1
+ok "the rest is appended once, the reply with the question before it" "$(grep -c '"to": "shall I use host b?"' "$F")$(wc -l < "$F" | tr -d ' ')" 15
+ok "a call that worked points at the one that failed" "$(grep -c '"n": 1, "then": "make deploy HOST=b KEY=x"' "$F")" 1
+rm -rf "$L"; SESSION_LOG=off m sessions log 2>/dev/null; SESSION_LOG=off m sync tick <<< '{"hook_event_name":"Stop","session_id":"aaaaaaaa-1"}'
+SESSION_LOG_SKIP=github.com/o/r m sessions log
+ok "nothing is written when it is off or the project is left out" "$(ls "$L" 2>/dev/null | wc -l | tr -d ' ')" 0
+(cd "$T/r" && m sync tick <<< '{"hook_event_name":"Stop","session_id":"aaaaaaaa-1"}'); for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -d "$L" ]] && ls "$L" | grep -q . && break; sleep 0.3; done
+ok "the end of a turn writes its session" "$(ls "$L" | grep -c aaaaaaaa)" 1
 echo; [[ $fail -eq 0 ]] && echo "all $n passed" || echo "FAILED"
 exit $fail

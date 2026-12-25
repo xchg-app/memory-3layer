@@ -98,7 +98,7 @@ Memory holds `secret://<name>`, never the value. The value stays on your compute
 
 ## Development
 
-This repository is a fork of [openronin/memory-3layer](https://github.com/openronin/memory-3layer) and carries its version 8: task journals, `CORE.md` and memory hubs. Version 7 is published from the original repository. The design: [docs/tasks.md](docs/tasks.md).
+This repository is a fork of [openronin/memory-3layer](https://github.com/openronin/memory-3layer) and carries its version 8: task journals, `CORE.md` and memory hubs. Version 7 is published from the original repository. The design: [docs/tasks.md](docs/tasks.md). An optional log of what was said and what failed in sessions: [docs/sessions.md](docs/sessions.md).
 
 Everything is bash: the client is `bin/memory-3layer`, with `bin/memory-*.sh` beside it; `hooks/` and `harness/<name>/` wire it into each agent, and `CLAUDE.md` is the protocol. Tests also run in CI:
 

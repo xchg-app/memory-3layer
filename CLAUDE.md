@@ -35,6 +35,8 @@ A subagent is given `IDENTITY.md` and the `# Brief` at its start, not the tasks.
 
 The start may say that recent sessions of this project left nothing in memory: a desktop app closed on a talk, an agent that forgot. When the user's request is done, go through them: `memory-3layer sessions` lists them, `sessions show <id>` gives the talk without lines that hold secrets. Record what must last in the project it is about, which may be another one than it was held in, then `sessions done <id>`, also when there was nothing to keep. What is recorded is the outcome, never the talk. Personal matters (money, health, relations) only after asking the user.
 
+The user can turn on a log of sessions (`docs/sessions.md`): what they said and what failed, written by a script beside memory. It is raw material for other programs, not a layer: don't read it unless asked, and record what must last as before.
+
 A session can be started with another profile: `MEMORY_3LAYER_IDENTITY` in its environment is the path of a file given in place of `IDENTITY.md`, or `off` for none. The injected context says so. In such a session `<home>/identity/` is neither read nor written, search leaves it out, and what the user asks to remember about themselves is not saved: tell them so.
 
 A session can also be limited to some projects: `MEMORY_3LAYER_SCOPE` holds project keys and groups of them, comma-separated (`gitlab.example.com/team,github.com/owner/repo`). Search, the client and the guard then reach only those projects and the session's own. Don't read the rest of the owner's memory by path either.

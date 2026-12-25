@@ -35,6 +35,7 @@ export MEMORY_3LAYER_FILES="$FILES_DIR"
 # The environment beats the config file, the config file beats the default.
 HOME_DIR="${_env_home:-${MEMORY_3LAYER_HOME:-$DATA_ROOT/memory-3layer}}"
 SECRETS_DIR="${MEMORY_3LAYER_SECRETS:-$DATA_ROOT/memory-3layer-secrets}"
+SESSION_LOG_DIR="${MEMORY_3LAYER_SESSION_LOG_DIR:-$DATA_ROOT/memory-3layer-sessions}"
 # shellcheck source=bin/memory-lib.sh
 source "$SELF_DIR/memory-lib.sh"
 
@@ -496,6 +497,7 @@ cmd_tick_notes() {
   [[ -t 0 ]] || IFS= read -r -d '' -t 1 input || true
   [[ "$input" =~ \"hook_event_name\"[[:space:]]*:[[:space:]]*\"([A-Za-z]+)\" ]] && event=${BASH_REMATCH[1]}
   [[ "$input" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && sid=${BASH_REMATCH[1]}
+  [[ "$event" != Stop ]] || session_log "$sid"
   if [[ "$event" == Stop && -n "$sid" && ! -f "$STATE_DIR/bindings/$sid" ]]; then
     f="$STATE_DIR/turns/$sid"; mkdir -p "$STATE_DIR/turns"
     [[ "$(cat "$f" 2>/dev/null)" == told ]] || echo $(( $(cat "$f" 2>/dev/null || echo 0) + 1 )) > "$f"
@@ -512,6 +514,13 @@ cmd_tick_notes() {
   printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"%s"}}\n' "$(json_escape "$out")"
 }
 
+session_log() {
+  # session_log [session id]: what was said and what failed, from the harness's record to the
+  # log beside memory. In the background: the user does not wait for it. Off until turned on.
+  [[ "${SESSION_LOG:-off}" == on ]] || return 0
+  ( cmd_sessions log "$@" </dev/null >/dev/null 2>&1 & )
+}
+
 cmd_sessions() {
   # Sessions that left nothing in memory: memory-sessions.py reads the harnesses' own records.
   local k
@@ -519,9 +528,12 @@ cmd_sessions() {
   case "${1:-}" in
     --here) k=$(project_key) || exit 2; set -- list --project "$k" ;;
     # A session in "no project" is one of an app's scratch directory: "misc" hears of those.
+    log) [[ "${SESSION_LOG:-off}" == on ]] || die "the log of sessions is off. To turn it on: SESSION_LOG=on in $CONFIG_FILE" ;;
+    scan) session_log ;;
     hint) k=$(project_key 2>/dev/null) || return 0; set -- hint "$k"; [[ "$k" != */misc ]] || set -- hint "$k" "" ;;
   esac
-  MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CLIENT="$SELF_DIR/memory-3layer" python3 -I "$SELF_DIR/memory-sessions.py" "$@"
+  MEMORY_3LAYER_STATE="$STATE_DIR" MEMORY_3LAYER_CLIENT="$SELF_DIR/memory-3layer" \
+    MEMORY_3LAYER_SESSION_LOG_DIR="$SESSION_LOG_DIR" SESSION_LOG_SKIP="${SESSION_LOG_SKIP:-}" SESSION_LOG_DAYS="${SESSION_LOG_DAYS:-}" python3 -I "$SELF_DIR/memory-sessions.py" "$@"
 }
 
 cmd_hint() {
@@ -853,6 +865,7 @@ cmd_precompact() {
   [[ "$input" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && sid=${BASH_REMATCH[1]}
   [[ "$input" =~ \"trigger\"[[:space:]]*:[[:space:]]*\"([a-z]+)\" ]] && trigger=${BASH_REMATCH[1]}
   [[ "$input" =~ \"transcript_path\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] && tp=${BASH_REMATCH[1]}
+  [[ -z "$sid" ]] || session_log "$sid"
   pd=$(project_dir 2>/dev/null)
   bf="$STATE_DIR/bindings/$sid"
   if [[ -n "$sid" && -f "$bf" ]]; then
@@ -1702,6 +1715,7 @@ memory-3layer — agent memory that belongs to no harness
   search --misses [N]                           the last searches that found nothing
   refresh [--debounce]                          rebuild the search index
   sessions [--here] | show <id> | done <id>     sessions that left nothing in memory; the talk of one; mark as gone through
+  sessions log                                  write what was said and what failed to the log now: docs/sessions.md
   hooks [--days N]                              what the hooks did on this machine: runs, failures, what followed each compaction
   guard                                         PreToolUse hook: block secrets, allow the data dir
   hint                                          PreToolUse hook: a word on writing into the harness's own memory
